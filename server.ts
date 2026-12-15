@@ -90,10 +90,29 @@ app.post("/api/:action", async (req, res) => {
   )?.user;
   const mod = !!user && String(user) === process.env.MODERATOR_ID;
   try {
+    let ready = true;
+    if (k === "config" && b.probe && otp) {
+      try {
+        const response = await fetch(
+          process.env.OTP_URL || "http://127.0.0.1:8080/otp/gtfs/v1",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query: "{agencies{gtfsId}}" }),
+            signal: AbortSignal.timeout(2500),
+          },
+        );
+        const agencies = (await response.json()).data?.agencies;
+        ready = !!agencies?.length;
+      } catch {
+        ready = false;
+      }
+    }
     if (k === "config")
       return send({
         live,
         otp,
+        ready,
         key: live ? process.env.GOOGLE_BROWSER_KEY : null,
         user,
         mod,

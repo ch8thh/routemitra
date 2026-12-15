@@ -129,11 +129,16 @@ export function CityMap({
                 Object.assign(document.createElement("span"), {
                   textContent: p.name,
                 }),
-                { permanent: true, direction: "top", offset: [0, -17] },
+                config.saved
+                  ? { permanent: true, direction: "auto", offset: [12, 0] }
+                  : { permanent: true, direction: "top", offset: [0, -17] },
               ),
         );
-        if (config.otp && r) {
-          const rides = r.legs.filter((l) => l.trip);
+        if ((config.otp || config.saved) && r) {
+          const rides = r.legs.filter(
+            (l) =>
+              l.trip || (config.saved && ["Bus", "Metro"].includes(l.mode)),
+          );
           for (const l of rides) {
             for (const [p, name] of [
               [l.boarding, l.from],
@@ -154,7 +159,9 @@ export function CityMap({
                   .addTo(map);
           }
           const layer = L.layerGroup().addTo(map);
-          const ids = rides.filter((l) => l.mode === "Bus").map((l) => l.trip);
+          const ids = config.saved
+            ? []
+            : rides.filter((l) => l.mode === "Bus").map((l) => l.trip);
           const update = async () => {
             const fixes = await api("positions", { ids }).catch(() => []);
             if (cancel) return;

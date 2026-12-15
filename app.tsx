@@ -1,3 +1,4 @@
+import { Saved } from "./Saved.tsx";
 import { createRoot } from "react-dom/client";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -108,9 +109,52 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
   );
 }
 function App() {
+  const [config, C] = useState<any>();
+  const [limited, setLimited] = useState(false);
+  const checking = useRef(false);
+  async function check() {
+    if (checking.current) return;
+    checking.current = true;
+    try {
+      const response = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ probe: true }),
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (typeof data.otp !== "boolean" || data.ready === false) throw Error();
+      if (
+        !config ||
+        limited ||
+        data.user !== config.user ||
+        data.otp !== config.otp
+      )
+        await refresh(true, data);
+      setLimited(false);
+    } catch {
+      setLimited(true);
+    } finally {
+      checking.current = false;
+    }
+  }
+  useEffect(() => {
+    const poll = () => {
+      if (!document.hidden) void check();
+    };
+    const id = setInterval(poll, 30000);
+    window.addEventListener("online", poll);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("online", poll);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [limited, config]);
+
   const [tripPlaces, setTripPlaces] = useState<(Place | undefined)[]>([]);
-  const [config, C] = useState<any>(),
-    [me, M] = useState<any>({ expenses: [] }),
+  const [me, M] = useState<any>({ expenses: [] }),
     [tab, T] = useState("Plan"),
     [msg, E] = useState(""),
     [busy, B] = useState(false);
@@ -140,8 +184,8 @@ function App() {
       document.querySelector(".error")?.scrollIntoView({ block: "nearest" });
   }, [msg]);
   const ref = useRef<HTMLElement>(null);
-  async function refresh(init = false) {
-    const c = await api("config");
+  async function refresh(init = false, supplied?: any) {
+    const c = supplied ?? (await api("config"));
     if (!config && c.otp) U(allModes.filter((m) => m !== "Auto"));
     C(c);
     if (c.user) {
@@ -157,9 +201,10 @@ function App() {
     const error = (e: PromiseRejectionEvent) => {
       E(e.reason.message);
       B(false);
+      if (!navigator.onLine) setLimited(true);
     };
     window.addEventListener("unhandledrejection", error);
-    void refresh(true);
+    void check();
     return () => window.removeEventListener("unhandledrejection", error);
   }, []);
   const key = JSON.stringify(service);
@@ -239,6 +284,7 @@ function App() {
     go("Plan");
     await run(x, y, true);
   }
+  if (limited && (!config || tab === "Plan")) return <Saved retry={check} />;
   if (!config) return <p role="alert">{msg || "Opening RouteMitra…"}</p>;
   const { user, mod } = config;
   const ranked = compare(routes || [], budget, modes, order);

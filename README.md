@@ -1,4 +1,6 @@
 # routemitra
+[Saved journeys and automatic switching on Vercel](SHOWCASE.md)
+
 **Bengaluru bus and metro routing without Google billing** — [OpenTripPlanner setup and restart guide](OPEN-DATA.md).
 
 RouteMitra is a Bengaluru student commute planner. The default is **fixture mode**. All services, paths, stops, prices and times in that mode are synthetic. Do not navigate with them.
