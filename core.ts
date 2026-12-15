@@ -11,6 +11,7 @@ export type Leg = {
   end: number;
   path: Point[];
   meters: number;
+  community?: ReturnType<typeof evidence>;
   agency?: string;
   url?: string;
 };
@@ -38,7 +39,14 @@ export function route(
     start: Math.min(requested, legs[0].start),
     end: legs.at(-1)!.end,
     walk: legs.reduce((a, l) => a + (l.mode === "Walk" ? l.meters : 0), 0),
-    changes: Math.max(0, legs.filter((l) => l.mode !== "Walk").length - 1),
+    changes: Math.max(
+      0,
+      legs.filter(
+        (l, i) =>
+          l.mode !== "Walk" &&
+          (l.mode !== "Auto" || legs[i - 1]?.mode !== "Auto"),
+      ).length - 1,
+    ),
     source,
     at: Date.now(),
   };

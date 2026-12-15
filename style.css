@@ -360,5 +360,23 @@ aside {
     transition: none !important;
   }
 }
-.places:has(.match) .swap{display:none}
-.leaflet-tooltip{width:max-content}.map{overflow-wrap:normal}
+.places:has(.match) .swap {
+  display: none;
+}
+.leaflet-tooltip {
+  width: max-content;
+}
+.map {
+  overflow-wrap: normal;
+}
+.leaflet-control-attribution a {
+  color: #103583;
+}
+.leaflet-control-attribution {
+  background: white !important;
+}
+.panel .error {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}

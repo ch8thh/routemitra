@@ -39,9 +39,15 @@ export async function search(q: string) {
   const local = [...campuses, ...(live ? [] : demo)].filter(
     (x) =>
       x.name.toLowerCase().includes(q.toLowerCase()) ||
-      (x === campuses[0] && /ramaiah/i.test(q)),
+      (x === campuses[0] &&
+        /^(?:m\.? s\.? )?ramaiah(?: institute of technology)?$/i.test(q)),
   );
-  if (!live || local.length) return local;
+  if (
+    !live ||
+    q.length < 3 ||
+    local.some((x) => x.name.toLowerCase() === q.toLowerCase())
+  )
+    return local;
   const data = await googleCall(
     "places.googleapis.com/v1/places:searchText",
     {
@@ -81,6 +87,7 @@ export function normalize(v: any, time: number, arrival: boolean) {
       l = t?.transitLine,
       a = l?.agencies?.[0];
     const start = d ? Date.parse(d.departureTime) : cursor;
+    if (start < cursor - 1000) throw Error("Overlapping steps");
     cursor = d ? Date.parse(d.arrivalTime) : start + seconds(s.staticDuration);
     if (
       !Number.isFinite(start + cursor) ||
@@ -92,7 +99,8 @@ export function normalize(v: any, time: number, arrival: boolean) {
       mode: t
         ? l?.vehicle?.type?.includes("BUS")
           ? "Bus"
-          : ["SUBWAY", "METRO_RAIL", "HEAVY_RAIL"].includes(l?.vehicle?.type)
+          : ["SUBWAY", "METRO_RAIL"].includes(l?.vehicle?.type) ||
+              /metro|bmrcl/i.test(a?.name || "")
             ? "Metro"
             : "Other"
         : s.travelMode === "DRIVE"
@@ -134,6 +142,7 @@ export async function plan(
   order: string,
   auto: boolean,
 ) {
+  if (a.p.join() === b.p.join()) throw Error("Outside valid trip range");
   if (!inside(a.p) || !inside(b.p))
     throw Error("Outside Bengaluru search area");
   if (!live)

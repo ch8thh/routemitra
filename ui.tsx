@@ -320,6 +320,7 @@ export function Trip({
     target = leg?.path.at(-1);
   async function act(k: string) {
     const res = await api(k, { id: trip.id });
+    if (k === "share") P(false);
     if (k === "share") L(location.origin + "/#" + res.token);
     if (k === "revoke") {
       L("");
@@ -328,10 +329,11 @@ export function Trip({
     refresh();
   }
   useEffect(() => {
-    N("");
     if (!gps) return;
+    N("");
     function deny() {
       G(false);
+      P(false);
       N("Location unavailable. Advance manually.");
     }
     if (!navigator.geolocation) {
@@ -349,10 +351,12 @@ export function Trip({
           N("Within about 350 m. Prepare for " + (leg?.to || "the next step"));
         if (publish && Date.now() - last > 15000) {
           last = Date.now();
-          void api("locate", { id: trip.id, p }).catch(() => {
-            P(false);
-            N("Sharing interrupted");
-          });
+          void api("locate", { id: trip.id, p })
+            .then(() => refresh())
+            .catch(() => {
+              P(false);
+              N("Sharing interrupted");
+            });
         }
       },
       deny,
@@ -363,6 +367,12 @@ export function Trip({
   return (
     <section>
       <h2>{trip.status}</h2>
+      {!leg && (
+        <p>
+          Route steps unavailable after reload. Return to Plan to restart
+          navigation.
+        </p>
+      )}
       {leg && (
         <>
           <strong>

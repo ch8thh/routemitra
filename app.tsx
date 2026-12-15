@@ -82,6 +82,7 @@ function Picker({ label, p, set, pin, locate }: any) {
   );
 }
 function App() {
+  const [tripPlaces, setTripPlaces] = useState<(Place | undefined)[]>([]);
   const [config, C] = useState<any>(),
     [me, M] = useState<any>({ expenses: [] }),
     [tab, T] = useState("Plan"),
@@ -104,6 +105,14 @@ function App() {
     [ev, Z] = useState<any>(),
     [seed, X] = useState<number>(),
     [active, G] = useState<Route>();
+  useEffect(() => {
+    if (pin)
+      document.querySelector("aside")?.scrollIntoView({ block: "center" });
+  }, [pin]);
+  useEffect(() => {
+    if (msg)
+      document.querySelector(".error")?.scrollIntoView({ block: "nearest" });
+  }, [msg]);
   const ref = useRef<HTMLElement>(null);
   async function refresh(init = false) {
     const c = await api("config");
@@ -135,10 +144,11 @@ function App() {
         api("evidence", { service }).then((v) => {
           if (on) Z(v);
         });
-      void load();
+      const debounce = setTimeout(load, 400);
       const t = setInterval(load, 60000);
       return () => {
         on = false;
+        clearTimeout(debounce);
         clearInterval(t);
       };
     }
@@ -161,6 +171,8 @@ function App() {
   }
   async function run(x = a, y = b, usual = false) {
     clear();
+    if (x?.p && y?.p && x.p.join() === y.p.join())
+      return E("Choose different places.");
     if (!x?.p || !y?.p)
       return E("Choose both places from suggestions or use the map.");
     const at = Date.parse(clock + ":00+05:30");
@@ -171,7 +183,7 @@ function App() {
     const results = await api("plan", {
       a: x,
       c: y,
-      time: usual || when==="Now" ? undefined : at,
+      time: usual || when === "Now" ? undefined : at,
       when: usual ? "Now" : when,
       order,
       auto: modes.includes("Auto"),
@@ -201,25 +213,9 @@ function App() {
   }
   if (!config) return <p role="alert">{msg || "Opening RouteMitra…"}</p>;
   const { user, mod } = config;
-  const matches = (l: any) =>
-    l.mode === "Bus" &&
-    [l.line, l.head, l.from].every(
-      (v, i) => v && v.toLowerCase() === service[i].trim().toLowerCase(),
-    );
-  const ranked = compare(
-    (routes || []).map((r) => ({
-      ...r,
-      score:
-        r.legs.filter((l) => l.mode !== "Walk").length === 1 &&
-        r.legs.some(matches)
-          ? ev?.score
-          : undefined,
-    })),
-    budget,
-    modes,
-    order,
-  );
-  const r = ranked[selected]?.r; const mapped = routes?.find(v=>v.legs===r?.legs);
+  const ranked = compare(routes || [], budget, modes, order);
+  const r = ranked[selected]?.r;
+  const mapped = routes?.find((v) => v.legs === r?.legs);
   const fare = (v: Route) =>
     v.fare == null ? "Fare unavailable" : "₹" + v.fare.toFixed(2);
   const account = (
@@ -255,7 +251,7 @@ function App() {
       <h2>BMTC arrivals</h2>
       <p>
         Enter the service you observed. Match the line, headsign and boarding
-        stop exactly to compare a direct bus.
+        stop exactly to match an itinerary.
       </p>
       {service.map((s, i) => (
         <input
@@ -478,12 +474,14 @@ function App() {
               </button>
               <details>
                 <summary>Ask in plain English</summary>
-                <textarea
-                  aria-label="Request"
-                  placeholder="Get me to MSRIT before 9 am for under ₹50"
-                  value={query}
-                  onChange={(e) => Q(e.target.value)}
-                />
+                <label>
+                  Request
+                  <textarea
+                    placeholder="Get me to MSRIT before 9 am for under ₹50"
+                    value={query}
+                    onChange={(e) => Q(e.target.value)}
+                  />
+                </label>
                 <button
                   onClick={() => {
                     const v = parse(query);
@@ -563,18 +561,34 @@ function App() {
                     </button>
                   ))}
                   <p>
-                    Tap an option for steps. Labels compare these results only.
+                    Choose an option for steps. Labels compare these results
+                    only.
                   </p>
                   <details>
-                    <summary>How reliability works</summary>Direct bus only.
-                    Three riders and six gaps within an hour required over seven
-                    days, latest within a day. Score = 100 divided by one plus
-                    relative forecast error on two recent gaps. No operator
-                    history available.
+                    <summary>How reliability works</summary>Lowest score across
+                    all rides. Only journeys with evidence for every ride
+                    qualify. Three riders and six gaps within an hour required
+                    over seven days, latest within a day. Score = 100 divided by
+                    one plus relative forecast error on two recent gaps. No
+                    operator history available.
                   </details>
                   {detail && r && (
                     <article>
-                      <button onClick={() => V(false)}>
+                      <button
+                        onClick={() =>
+                          document
+                            .querySelector("aside")
+                            ?.scrollIntoView({ block: "center" })
+                        }
+                      >
+                        View on map
+                      </button>
+                      <button
+                        onClick={() => {
+                          V(false);
+                          document.querySelector("#results")?.scrollIntoView();
+                        }}
+                      >
                         Back to comparison
                       </button>
                       <h2>
@@ -583,6 +597,12 @@ function App() {
                       <p>
                         {r.source} · {time(r.at)} · total fare only
                       </p>
+                      {config.live && (
+                        <p>
+                          Walking directions may omit sidewalks or pedestrian
+                          paths. Check conditions before crossing.
+                        </p>
+                      )}
                       <ol>
                         {r.legs.map((l, i) => (
                           <li key={i}>
@@ -600,6 +620,29 @@ function App() {
                             <p>
                               {time(l.start)} {l.from} → {time(l.end)} {l.to}
                             </p>
+                            {l.mode === "Bus" && (
+                              <p>
+                                {l.community?.latest
+                                  ? "Community · " +
+                                    time(l.community.latest) +
+                                    " · " +
+                                    min(Date.now() - l.community.latest) +
+                                    " ago · " +
+                                    l.community.count +
+                                    " events" +
+                                    (Date.now() - l.community.latest > 3600000
+                                      ? " · stale"
+                                      : "") +
+                                    (l.community.wait != null
+                                      ? " · typical wait estimate " +
+                                        l.community.wait +
+                                        " min · test error " +
+                                        l.community.mae +
+                                        " min"
+                                      : " · insufficient evidence")
+                                  : "Community arrivals unavailable"}
+                              </p>
+                            )}
                             {l.agency && (
                               <a
                                 href={
@@ -618,8 +661,16 @@ function App() {
                         className="primary"
                         onClick={async () => {
                           if (user) {
+                            if (
+                              me.trip &&
+                              !confirm(
+                                "End the current trip and revoke its link?",
+                              )
+                            )
+                              return;
                             await api("start");
                             G(r);
+                            setTripPlaces([a, b]);
                             await refresh();
                           }
                           go("Trip");
@@ -742,14 +793,16 @@ function App() {
           )}
           <footer>
             <button onClick={() => go("Privacy")}>Privacy</button>
-            <button onClick={() => go("Terms")}>Terms</button> © OpenStreetMap
-            contributors
+            <button onClick={() => go("Terms")}>Terms</button>{" "}
+            <a href="https://www.openstreetmap.org/copyright">
+              © OpenStreetMap contributors
+            </a>
           </footer>
         </section>
         <CityMap
-          a={a?.p ? a : undefined}
-          b={b?.p ? b : undefined}
-          r={mapped}
+          a={tab === "Trip" && me.trip ? tripPlaces[0] : a?.p ? a : undefined}
+          b={tab === "Trip" && me.trip ? tripPlaces[1] : b?.p ? b : undefined}
+          r={tab === "Trip" && me.trip ? active : mapped}
           config={config}
           picking={pin}
           pick={(p) => {

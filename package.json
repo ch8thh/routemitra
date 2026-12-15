@@ -8,7 +8,9 @@
     "start": "node --env-file-if-exists=.env server.ts",
     "build": "vite build",
     "lint": "oxlint *.ts *.tsx",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "smoke": "node --env-file=.env smoke.ts",
+    "browser": "node browser.mjs"
   },
   "repository": {
     "type": "git",

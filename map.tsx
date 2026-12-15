@@ -20,6 +20,7 @@ export function CityMap({
   picking: string;
   pick: (p?: Point) => void;
 }) {
+  const base = useRef<google.maps.Map | undefined>(undefined);
   const div = useRef<HTMLDivElement>(null),
     center = useRef<Point>([13, 77.59]);
   const [error, set] = useState("");
@@ -52,18 +53,22 @@ export function CityMap({
         await sdk;
         if (cancel) return;
         const coord = ([lat, lng]: Point) => ({ lat, lng });
-        const map = new google.maps.Map(div.current!, {
+        const map = (base.current ??= new google.maps.Map(div.current!, {
           center: coord(pts[0] || center.current),
           zoom: 13,
           mapTypeControl: false,
           streetViewControl: false,
-        });
+        }));
         const bounds = new google.maps.LatLngBounds();
-        pts.forEach((p) => {
+        const markers = pts.map((p) => {
           bounds.extend(coord(p));
-          new google.maps.Marker({ map, position: coord(p) });
+          return new google.maps.Marker({
+            map,
+            position: coord(p),
+            label: p === a?.p ? "A" : "B",
+          });
         });
-        lines.forEach(
+        const paths = lines.map(
           (l) =>
             new google.maps.Polyline({
               map,
@@ -72,11 +77,17 @@ export function CityMap({
             }),
         );
         if (pts.length > 1) map.fitBounds(bounds, 60);
-        map.addListener("center_changed", () => {
+        else if (pts.length) map.setCenter(coord(pts[0]));
+        const listener = map.addListener("center_changed", () => {
           const p = map.getCenter()!;
           center.current = [p.lat(), p.lng()];
         });
-        center.current = pts[0] || center.current;
+        const c = map.getCenter();
+        if (c) center.current = [c.lat(), c.lng()];
+        dispose = () => {
+          listener.remove();
+          [...markers, ...paths].forEach((o) => o.setMap(null));
+        };
       } else {
         const map = L.map(div.current!, {
           zoomAnimation: false,

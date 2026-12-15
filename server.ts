@@ -21,6 +21,24 @@ const run = (sql: string, ...p: (string | number | null)[]) =>
 if (!get("pragma user_version").user_version)
   db.exec("BEGIN;" + readFileSync("001.sql", "utf8") + "COMMIT;");
 const app = express();
+app.disable("x-powered-by");
+if (process.env.TRUST_LOCAL_PROXY === "1") app.set("trust proxy", "loopback");
+app.use((_req, res, next) => {
+  res.set({
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Permissions-Policy": "geolocation=(self)",
+  });
+  next();
+});
+setInterval(() => {
+  run("delete from sessions where expires<=?", Date.now());
+  run(
+    "update trips set token=null,location=null,located=null,expires=null where expires<=?",
+    Date.now(),
+  );
+  run("delete from arrivals where at<?", Date.now() - 604800000);
+}, 60000).unref();
 const limit = (n: number) => rateLimit({ windowMs: 60000, limit: n });
 app.use("/api", limit(120), express.json({ limit: "12kb" }));
 app.use(["/api/register", "/api/login"], limit(10));
@@ -90,16 +108,32 @@ app.post("/api/:action", async (req, res) => {
           auto: z.boolean(),
         })
         .parse(b);
-      return send(
-        await plan(
-          a,
-          c,
-          when === "Now" ? now + 3000 : id.parse(time),
-          when === "Arrive by",
-          order,
-          auto,
-        ),
+      const routes = await plan(
+        a,
+        c,
+        when === "Now" ? now + 3000 : id.parse(time),
+        when === "Arrive by",
+        order,
+        auto,
       );
+      for (const r of routes) {
+        const rides = r.legs.filter((l) => l.mode !== "Walk");
+        for (const leg of rides) {
+          if (leg.mode !== "Bus" || !leg.head || !leg.from) continue;
+          const key = service.safeParse([leg.line, leg.head, leg.from]);
+          if (key.success)
+            leg.community = evidence(
+              all(
+                "select at,user from arrivals where service=? and at>?",
+                key.data,
+                now - 604800000,
+              ) as { at: number; user: number }[],
+            );
+        }
+        if (rides.length && rides.every((l) => l.community?.score != null))
+          r.score = Math.min(...rides.map((l) => l.community!.score!));
+      }
+      return send(routes);
     }
     if (k === "lookup") {
       const pid = str.parse(b.id);
