@@ -1,3 +1,4 @@
+import { routeColor } from "./Journey.tsx";
 import { useEffect, useRef, useState } from "react";
 import { api, time } from "./ui.tsx";
 import L from "leaflet";
@@ -35,13 +36,8 @@ export function CityMap({
       r?.legs.map((l) => ({
         path: l.path,
         dashed: l.mode === "Walk",
-        color:
-          l.color ||
-          (l.mode === "Metro"
-            ? "#1861c7"
-            : l.mode === "Bus"
-              ? "#007559"
-              : "#b14918"),
+        color: routeColor(l),
+        label: l.mode === "Walk" ? "Walk · " + l.meters + " m" : l.line,
       })) || [];
     async function draw() {
       if (config.live) {
@@ -73,14 +69,42 @@ export function CityMap({
             label: p === a?.p ? "A" : "B",
           });
         });
-        const paths = lines.map(
-          (l) =>
+        const paths = lines.flatMap((l) => {
+          const path = l.path.map(coord);
+          path.forEach((p) => bounds.extend(p));
+          return [
             new google.maps.Polyline({
               map,
-              path: l.path.map(coord),
-              strokeColor: l.color,
+              path,
+              strokeColor: "#fff",
+              strokeWeight: 11,
+              zIndex: 1,
             }),
-        );
+            new google.maps.Polyline({
+              map,
+              path,
+              strokeColor: l.color,
+              strokeWeight: 7,
+              zIndex: 2,
+              strokeOpacity: l.dashed ? 0 : 1,
+              icons: l.dashed
+                ? [
+                    {
+                      icon: {
+                        path: google.maps.SymbolPath.CIRCLE,
+                        scale: 3,
+                        strokeOpacity: 1,
+                        strokeWeight: 1,
+                        fillOpacity: 1,
+                        fillColor: l.color,
+                      },
+                      repeat: "10px",
+                    },
+                  ]
+                : [],
+            }),
+          ];
+        });
         if (pts.length > 1) map.fitBounds(bounds, 60);
         else if (pts.length) map.setCenter(coord(pts[0]));
         const listener = map.addListener("center_changed", () => {
@@ -95,6 +119,7 @@ export function CityMap({
         };
       } else {
         const map = L.map(div.current!, {
+          zoomSnap: 0.25,
           zoomAnimation: false,
           fadeAnimation: false,
         }).setView(pts[0] || center.current, 13);
@@ -107,13 +132,31 @@ export function CityMap({
         })
           .on("tileerror", () => set("Some map tiles unavailable"))
           .addTo(map);
-        lines.forEach((l) =>
-          L.polyline(l.path, {
-            color: l.color,
-            weight: 6,
-            dashArray: l.dashed ? "4 9" : undefined,
-          }).addTo(map),
-        );
+        for (const line of lines) {
+          L.polyline(line.path, {
+            color: "#fff",
+            weight: 11,
+            opacity: 0.95,
+            interactive: false,
+            className: "route-outline",
+          }).addTo(map);
+        }
+        for (const line of lines) {
+          L.polyline(line.path, {
+            color: line.color,
+            weight: line.dashed ? 6 : 7,
+            dashArray: line.dashed ? "1 10" : undefined,
+            lineCap: "round",
+            className: "route-path",
+          })
+            .addTo(map)
+            .bindTooltip(
+              Object.assign(document.createElement("span"), {
+                textContent: line.label,
+              }),
+              { sticky: true },
+            );
+        }
         [a, b].forEach(
           (p, i) =>
             p &&
@@ -129,25 +172,24 @@ export function CityMap({
                 Object.assign(document.createElement("span"), {
                   textContent: p.name,
                 }),
-                config.saved
+                r
                   ? { permanent: true, direction: "auto", offset: [12, 0] }
                   : { permanent: true, direction: "top", offset: [0, -17] },
               ),
         );
-        if ((config.otp || config.saved) && r) {
-          const rides = r.legs.filter(
-            (l) =>
-              l.trip || (config.saved && ["Bus", "Metro"].includes(l.mode)),
+        if (r) {
+          const rides = r.legs.filter((l) =>
+            ["Bus", "Metro", "Other"].includes(l.mode),
           );
           for (const l of rides) {
             for (const [p, name] of [
-              [l.boarding, l.from],
-              [l.alighting, l.to],
+              [l.boarding ?? l.path[0], "Board at " + (l.from || "stop")],
+              [l.alighting ?? l.path.at(-1), "Get off at " + (l.to || "stop")],
             ] as const)
               if (p)
                 L.circleMarker(p, {
                   radius: 6,
-                  color: l.color || "#075d4c",
+                  color: routeColor(l),
                   fillColor: "white",
                   fillOpacity: 1,
                 })
@@ -159,7 +201,7 @@ export function CityMap({
                   .addTo(map);
           }
           const layer = L.layerGroup().addTo(map);
-          const ids = config.saved
+          const ids = !config.otp
             ? []
             : rides.filter((l) => l.mode === "Bus").map((l) => l.trip);
           const update = async () => {
@@ -203,7 +245,7 @@ export function CityMap({
         }
         if (pts.length > 1)
           map.fitBounds(pts.concat(lines.flatMap((l) => l.path)), {
-            padding: [55, 65],
+            padding: [44, 40],
             maxZoom: 16,
           });
         const sync = () => {

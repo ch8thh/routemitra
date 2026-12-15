@@ -1,3 +1,4 @@
+import { JourneyOptions } from "./Journey.tsx";
 import { Saved } from "./Saved.tsx";
 import { createRoot } from "react-dom/client";
 import { useState, useEffect, useRef } from "react";
@@ -7,26 +8,15 @@ import {
   LocateFixed,
   MapPin,
   ArrowRight,
-  Bus,
-  TrainFront,
-  Footprints,
-  Car,
   SlidersHorizontal,
 } from "lucide-react";
 import { CityMap } from "./map.tsx";
 import { api, Choice, time, Trip, Tips, Spending, Shared } from "./ui.tsx";
-import {
-  campuses,
-  compare,
-  parse,
-  duration,
-  type Place,
-  type Route,
-} from "./core.ts";
+import { campuses, compare, parse, type Place, type Route } from "./core.ts";
 import "@fontsource-variable/dm-sans";
 import "./style.css";
 const allModes = ["Bus", "Metro", "Walk", "Auto", "Other"];
-const icons: any = { Bus, Metro: TrainFront, Walk: Footprints, Auto: Car };
+
 const min = (ms: number) => Math.round(ms / 60000) + " min";
 function Picker({ label, p, set, pin, locate, otp }: any) {
   const generation = useRef(0);
@@ -290,8 +280,6 @@ function App() {
   const ranked = compare(routes || [], budget, modes, order);
   const r = ranked[selected]?.r;
   const mapped = routes?.find((v) => v.legs === r?.legs);
-  const fare = (v: Route) =>
-    v.fare == null ? "Fare unavailable" : "₹" + v.fare.toFixed(2);
   const account = (
     <form
       onSubmit={async (e) => {
@@ -616,40 +604,54 @@ function App() {
                     !routes.some((v) =>
                       v.legs.some((l) => l.mode === "Auto"),
                     ) && <p>Auto connection unavailable</p>}
-                  {ranked.map(({ r: v, labels }, i) => (
-                    <button
-                      key={i}
-                      className="option"
-                      aria-pressed={selected === i}
-                      onClick={() => {
-                        J(i);
-                        V(true);
-                      }}
-                    >
-                      <small>{labels}</small>
-                      <div className="spread">
-                        <strong>{min(duration(v))}</strong>
-                        <b>{fare(v)}</b>
-                      </div>
-                      <div className="row">
-                        {v.legs.map((l, j) => {
-                          const Icon = icons[l.mode] || Bus;
-                          return (
-                            <span key={j}>
-                              <Icon />
-                              {l.mode === "Walk"
-                                ? l.meters + " m"
-                                : l.trip
-                                  ? l.line
-                                  : l.mode}
-                            </span>
-                          );
-                        })}
-                      </div>
-                      Arrive {time(v.end)} · {v.changes} transfer(s) · walk{" "}
-                      {v.walk} m{v.score != null && " · " + v.score + "/100"}
-                    </button>
-                  ))}
+                  <JourneyOptions
+                    options={ranked}
+                    selected={selected}
+                    open={detail}
+                    onSelect={(i, open) => {
+                      J(i);
+                      V(open);
+                    }}
+                    from={a?.name || "Origin"}
+                    to={b?.name || "Destination"}
+                    google={config.live}
+                  >
+                    {r && (
+                      <>
+                        {" "}
+                        <button
+                          className="primary"
+                          onClick={async () => {
+                            if (user) {
+                              if (
+                                me.trip &&
+                                !confirm(
+                                  "End the current trip and revoke its link?",
+                                )
+                              )
+                                return;
+                              await api("start");
+                              G(r);
+                              setTripPlaces([a, b]);
+                              await refresh();
+                            }
+                            go("Trip");
+                          }}
+                        >
+                          {user ? "Start trip" : "Sign in for trip mode"}
+                        </button>
+                        <button
+                          onClick={() => {
+                            X(r.fare);
+                            go("Dashboard");
+                          }}
+                        >
+                          Log expense
+                        </button>
+                        <Tips {...{ campus, r, user, mod }} />
+                      </>
+                    )}
+                  </JourneyOptions>{" "}
                   <p>
                     Choose an option for steps. Labels compare these results
                     only.
@@ -662,142 +664,6 @@ function App() {
                     one plus relative forecast error on two recent gaps. No
                     operator history available.
                   </details>
-                  {detail && r && (
-                    <article>
-                      <button
-                        onClick={() =>
-                          document
-                            .querySelector("aside")
-                            ?.scrollIntoView({ block: "center" })
-                        }
-                      >
-                        View on map
-                      </button>
-                      <button
-                        onClick={() => {
-                          V(false);
-                          document.querySelector("#results")?.scrollIntoView();
-                        }}
-                      >
-                        Back to comparison
-                      </button>
-                      <h2>
-                        {min(duration(r))} · {fare(r)}
-                      </h2>
-                      <p>
-                        {r.source} · {time(r.at)} · total fare only
-                      </p>
-                      {config.live && (
-                        <p>
-                          Walking directions may omit sidewalks or pedestrian
-                          paths. Check conditions before crossing.
-                        </p>
-                      )}
-                      <ol>
-                        {r.legs.map((l, i) => (
-                          <li key={i}>
-                            {l.start >
-                              (r.legs[i - 1]?.end || r.start) + 30000 && (
-                              <p>
-                                Wait{" "}
-                                {min(l.start - (r.legs[i - 1]?.end || r.start))}
-                              </p>
-                            )}
-                            <b>
-                              {l.mode} · {l.line}
-                            </b>{" "}
-                            {l.head && "toward " + l.head}
-                            <p>
-                              {time(l.start)} {l.from} → {time(l.end)} {l.to}
-                            </p>
-                            {config.otp && l.trip && (
-                              <p>
-                                {l.realtime
-                                  ? "Reclaim prediction · check stop display"
-                                  : "Scheduled"}
-                                {l.mode === "Metro" &&
-                                  " · Platform " +
-                                    (l.platform ||
-                                      "unavailable · follow station signs")}
-                              </p>
-                            )}
-                            {l.directions?.length ? (
-                              <details>
-                                <summary>Directions</summary>
-                                {l.directions.map((s, i) => (
-                                  <p key={i}>{s}</p>
-                                ))}
-                              </details>
-                            ) : null}
-                            {l.mode === "Bus" && (
-                              <p>
-                                {l.community?.latest
-                                  ? "Community · " +
-                                    time(l.community.latest) +
-                                    " · " +
-                                    min(Date.now() - l.community.latest) +
-                                    " ago · " +
-                                    l.community.count +
-                                    " events" +
-                                    (Date.now() - l.community.latest > 3600000
-                                      ? " · stale"
-                                      : "") +
-                                    (l.community.wait != null
-                                      ? " · typical wait estimate " +
-                                        l.community.wait +
-                                        " min · test error " +
-                                        l.community.mae +
-                                        " min"
-                                      : " · insufficient evidence")
-                                  : "Community arrivals unavailable"}
-                              </p>
-                            )}
-                            {l.agency && (
-                              <a
-                                href={
-                                  l.url?.startsWith("https://")
-                                    ? l.url
-                                    : undefined
-                                }
-                              >
-                                {l.agency}
-                              </a>
-                            )}
-                          </li>
-                        ))}
-                      </ol>
-                      <button
-                        className="primary"
-                        onClick={async () => {
-                          if (user) {
-                            if (
-                              me.trip &&
-                              !confirm(
-                                "End the current trip and revoke its link?",
-                              )
-                            )
-                              return;
-                            await api("start");
-                            G(r);
-                            setTripPlaces([a, b]);
-                            await refresh();
-                          }
-                          go("Trip");
-                        }}
-                      >
-                        {user ? "Start trip" : "Sign in for trip mode"}
-                      </button>
-                      <button
-                        onClick={() => {
-                          X(r.fare);
-                          go("Dashboard");
-                        }}
-                      >
-                        Log expense
-                      </button>
-                      <Tips {...{ campus, r, user, mod }} />
-                    </article>
-                  )}
                 </section>
               )}
             </>

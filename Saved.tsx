@@ -1,7 +1,8 @@
+import { JourneyOptions } from "./Journey.tsx";
 import { useState } from "react";
 import { Route as Logo, ArrowUpDown, RefreshCw } from "lucide-react";
 import saved from "./saved-routes.json";
-import { compare, ist, duration, type Route, type Place } from "./core.ts";
+import { compare, type Route, type Place } from "./core.ts";
 import { CityMap } from "./map.tsx";
 const data = saved as unknown as {
   day: string;
@@ -9,11 +10,10 @@ const data = saved as unknown as {
   trips: { from: number; to: number; routes: Route[] }[];
 };
 const config = { saved: true };
-const clock = (n: number) => ist(n).slice(11);
-const minutes = (n: number) => Math.round(n / 60000) + " min";
 export function Saved({ retry }: { retry: () => Promise<void> }) {
   const [pair, setPair] = useState(0),
     [index, select] = useState(0),
+    [open, expand] = useState(false),
     [busy, setBusy] = useState(false);
   const { from, to, routes } = data.trips[pair];
   const options = compare(routes, "", ["Walk", "Bus", "Metro"], "Quickest");
@@ -21,6 +21,7 @@ export function Saved({ retry }: { retry: () => Promise<void> }) {
   function choose(i: number) {
     setPair(i);
     select(0);
+    expand(false);
   }
   return (
     <>
@@ -84,61 +85,23 @@ export function Saved({ retry }: { retry: () => Promise<void> }) {
               View map
             </button>
           </div>
-          {options.map(({ r: v, labels }, i) => (
-            <button
-              key={i}
-              className="option"
-              aria-pressed={i === index}
-              onClick={() => select(i)}
-            >
-              {options.length > 1 && <small>{labels}</small>}
-              <div className="spread">
-                <strong>{minutes(duration(v))}</strong>
-                <b>{v.fare == null ? "Fare unavailable" : "₹" + v.fare}</b>
-              </div>
-              {v.legs
-                .filter((l) => l.mode !== "Walk")
-                .map((l) => l.line)
-                .join(" → ")}
-              <div>
-                {clock(v.start)} – {clock(v.end)} · {v.changes} transfer
-                {v.changes === 1 ? "" : "s"} · {v.walk} m walk
-              </div>
-            </button>
-          ))}
+          <JourneyOptions
+            options={options}
+            selected={index}
+            open={open}
+            onSelect={(i, expanded) => {
+              select(i);
+              expand(expanded);
+            }}
+            from={data.places[from].name}
+            to={data.places[to].name}
+          />
           {options.length > 1 && (
             <p>
               Compared within this saved journey. Unknown fares are excluded
               from price comparisons.
             </p>
           )}
-          <h2>Journey steps</h2>
-          <ol>
-            {r.legs.map((l, i) => {
-              const wait = l.start - (r.legs[i - 1]?.end ?? r.start);
-              return (
-                <li key={i}>
-                  {wait >= 60000 && <p>Wait {minutes(wait)}</p>}
-                  <b>
-                    {l.mode} · {l.line}
-                  </b>
-                  {l.head && " toward " + l.head}
-                  <p>
-                    {clock(l.start)} {l.from} → {clock(l.end)} {l.to}
-                  </p>
-                  {!!l.directions?.length && (
-                    <details>
-                      <summary>Walking directions</summary>
-                      {l.directions.map((s, j) => (
-                        <p key={j}>{s}</p>
-                      ))}
-                    </details>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-          <p>{r.source}</p>
           <footer>
             <a href="https://github.com/reclaimchennai/India_GTFS">
               Reclaim · Vonter · India Metro (ODbL)

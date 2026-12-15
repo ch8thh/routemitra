@@ -23,9 +23,46 @@ try {
     await page.getByText("Popular journeys").waitFor();
     assert.equal(await page.locator("select option").count(), 14);
     assert((await page.locator(".leaflet-overlay-pane path").count()) > 0);
+    const cards = page.locator(".option");
+    const path = () =>
+      page
+        .locator(".route-path")
+        .evaluateAll((nodes) =>
+          nodes.map((n) => n.getAttribute("d")).join("/"),
+        );
+    const initial = await path();
+    assert(initial.length > 10);
+    assert(
+      await page
+        .locator(".leaflet-overlay-pane > svg")
+        .evaluate((node) => node.getBoundingClientRect().width > 300),
+    );
+    await cards.first().click();
+    const timeline = page.locator(".timeline");
+    await timeline.waitFor();
+    const steps = await timeline.innerText();
+    for (const phrase of [
+      "Board Green Line",
+      "Get off at Mahalakshmi",
+      "Walk to Mahalakshmi Layout Entrance",
+      "Change to bus 401-K",
+      "Walk to MSRIT",
+      "Arrive at MSRIT",
+    ])
+      assert(steps.includes(phrase), steps);
+    assert((await page.locator(".route-path[stroke-dasharray]").count()) > 0);
+    await cards.first().click();
+    assert.equal(await timeline.count(), 0);
+    assert.equal(await path(), initial);
+    await cards.first().click();
+    await cards.nth(1).click();
+    assert.equal(await timeline.count(), 1);
+    assert.equal(await cards.first().getAttribute("aria-expanded"), "false");
+    assert.notEqual(await path(), initial);
     await page.getByRole("button", { name: "Swap" }).click();
     assert.equal(await page.locator("select").inputValue(), "1");
     await page.locator("select").selectOption("10");
+    await page.locator(".option").first().click();
     await page
       .locator("ol")
       .getByText("Majestic", { exact: false })
