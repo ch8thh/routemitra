@@ -3,6 +3,11 @@ dist
 *.db*
 .env*
 !.env.example
-.taste-skill
-.21st
 .local-services/
+.vercel/
+coverage/
+*.log
+*.osm.pbf
+*.gtfs.zip
+graph.obj
+__pycache__/
