@@ -1,32 +1,30 @@
 {
-  "name": "routemitra-current",
+  "name": "routemitra",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Bengaluru commute planner for BMTC, Namma Metro and walking routes",
   "scripts": {
-    "test": "node --test test.ts",
-    "start": "node --env-file-if-exists=.env server.ts",
+    "test": "node --test tests/test.ts",
+    "start": "node --env-file-if-exists=.env src/server/server.ts",
     "build": "vite build",
-    "lint": "oxlint *.ts *.tsx",
+    "lint": "oxlint src tests scripts vercel.ts",
     "typecheck": "tsc --noEmit",
-    "smoke": "node --env-file=.env smoke.ts",
-    "browser": "node browser.mjs",
-    "otp": "bash otp.sh",
-    "otp:build": "bash otp.sh build",
-    "otp:test": "node otp-browser.mjs",
-    "demo": "bash demo.sh",
-    "demo:stop": "bash demo.sh stop",
-    "autostart": "bash demo.sh enable",
-    "autostart:off": "bash demo.sh disable",
-    "snapshots": "node snapshots.ts",
-    "saved:test": "node saved-browser.mjs"
+    "smoke": "node --env-file=.env scripts/smoke.ts",
+    "browser": "node tests/browser/browser.mjs",
+    "otp": "bash scripts/otp.sh",
+    "otp:build": "bash scripts/otp.sh build",
+    "otp:test": "node tests/browser/otp-browser.mjs",
+    "demo": "bash scripts/demo.sh",
+    "demo:stop": "bash scripts/demo.sh stop",
+    "autostart": "bash scripts/demo.sh enable",
+    "autostart:off": "bash scripts/demo.sh disable",
+    "snapshots": "node scripts/snapshots.ts",
+    "saved:test": "node tests/browser/saved-browser.mjs",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ch8thh/routemitra.git"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "type": "module",
   "bugs": {
@@ -58,5 +56,9 @@
     "prettier": "^3.10.3",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=26"
   }
 }

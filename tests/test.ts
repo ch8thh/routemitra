@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { setTimeout as pause } from "node:timers/promises";
-import { campuses, compare, evidence, parse, duration } from "./core.ts";
-import { plan, search, normalize } from "./provider.ts";
+import { campuses, compare, evidence, parse, duration } from "../src/shared/core.ts";
+import { plan, search, normalize } from "../src/server/provider.ts";
 test("IST intent and comparison including unknown fares", async () => {
   const q = parse("Get me to MSRIT before 9 am for under ₹50");
   assert.equal(q.to, "MSRIT");
@@ -69,7 +69,7 @@ test("held out intervals require independent evidence", () => {
   assert.equal(evidence(rows.map((r) => ({ ...r, user: 1 }))).score, undefined);
 });
 test("private data, voting, deduplication, share expiry and revocation", async (t) => {
-  const proc = spawn(process.execPath, ["server.ts"], {
+  const proc = spawn(process.execPath, ["src/server/server.ts"], {
     env: { ...process.env, DB: ":memory:", PORT: "39473", PROVIDER: "fixture" },
   });
   t.after(() => {
@@ -129,7 +129,7 @@ test("private data, voting, deduplication, share expiry and revocation", async (
 test("Google request boundary, empty coverage, quota failure and Places result", async () => {
   const prev = globalThis.fetch;
   process.env.PROVIDER = "google";
-  const google = await import("./provider.ts?mock" as string);
+  const google = await import("../src/server/provider.ts?mock" as string);
   try {
     globalThis.fetch = async (url, opts) => {
       const body = JSON.parse(String(opts?.body));
@@ -163,7 +163,7 @@ test("Google request boundary, empty coverage, quota failure and Places result",
   }
 });
 
-import { convert, decodeVehicles } from "./otp.ts";
+import { convert, decodeVehicles } from "../src/server/otp.ts";
 test("OTP preserves boarding, direction and realtime fields without inventing platforms", () => {
   const l = convert({
     mode: "BUS",

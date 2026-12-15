@@ -10,7 +10,7 @@ import {
   MapPin,
   Clock3,
 } from "lucide-react";
-import { duration, ist, type Route, type Leg } from "./core.ts";
+import { duration, ist, type Route, type Leg } from "../shared/core.ts";
 import { time } from "./ui.tsx";
 
 const minutes = (ms: number) =>

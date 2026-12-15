@@ -9,7 +9,7 @@ import {
 } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { campuses, evidence, ist } from "./core.ts";
+import { campuses, evidence, ist } from "../shared/core.ts";
 import { positions, address } from "./otp.ts";
 import { search, plan, live, otp, inside } from "./provider.ts";
 const db = new DatabaseSync(process.env.DB || "mitra.db");
@@ -20,7 +20,7 @@ const all = (sql: string, ...p: (string | number)[]) =>
 const run = (sql: string, ...p: (string | number | null)[]) =>
   db.prepare(sql).run(...p);
 if (!get("pragma user_version").user_version)
-  db.exec("BEGIN;" + readFileSync("001.sql", "utf8") + "COMMIT;");
+  db.exec("BEGIN;" + readFileSync("migrations/001.sql", "utf8") + "COMMIT;");
 const app = express();
 app.disable("x-powered-by");
 if (process.env.TRUST_LOCAL_PROXY === "1") app.set("trust proxy", "loopback");

@@ -1,5 +1,5 @@
 import codec from "@googlemaps/polyline-codec";
-import { campuses, route, type Place, type Leg, type Point } from "./core.ts";
+import { campuses, route, type Place, type Leg, type Point } from "../shared/core.ts";
 import { otpPlan, stops } from "./otp.ts";
 export const otp = process.env.PROVIDER === "otp";
 export const live = process.env.PROVIDER === "google";

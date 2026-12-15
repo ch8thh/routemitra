@@ -1,8 +1,8 @@
 import { JourneyOptions } from "./Journey.tsx";
 import { useState } from "react";
 import { Route as Logo, ArrowUpDown, RefreshCw } from "lucide-react";
-import saved from "./saved-routes.json";
-import { compare, type Route, type Place } from "./core.ts";
+import saved from "../../data/saved-routes.json";
+import { compare, type Route, type Place } from "../shared/core.ts";
 import { CityMap } from "./map.tsx";
 const data = saved as unknown as {
   day: string;

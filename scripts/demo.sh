@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 units=(routemitra-otp.service routemitra-web.service)
 case "${1:-start}" in
   stop) exec systemctl --user stop "${units[@]}" ;;
   disable) exec systemctl --user disable --now "${units[@]}" ;;
 esac
 
-[[ -f ../routemitra-data/graph/graph.obj && -f ../routemitra-data/transit.db ]] || {
-  echo "Run npm run otp:build first (see OPEN-DATA.md)." >&2
+root=${ROUTEMITRA_DATA:-$HOME/Work/routemitra-data}
+[[ -f "$root/graph/graph.obj" && -f "$root/transit.db" ]] || {
+  echo "Run npm run otp:build first (see docs/open-data.md)." >&2
   exit 1
 }
 [[ -f dist/index.html ]] || npm run build
@@ -19,6 +20,8 @@ write_unit() {
 Description=RouteMitra $1
 [Service]
 WorkingDirectory=$PWD
+Environment="ROUTEMITRA_DATA=$root"
+Environment="OTP_JAVA=${OTP_JAVA:-}"
 ExecStart=$2
 Restart=on-failure
 RestartSec=10
@@ -26,8 +29,8 @@ RestartSec=10
 WantedBy=default.target
 UNIT
 }
-write_unit otp '/usr/bin/bash otp.sh'
-write_unit web "\"$(command -v node)\" --env-file-if-exists=.env server.ts"
+write_unit otp '/usr/bin/bash scripts/otp.sh'
+write_unit web "\"$(command -v node)\" --env-file-if-exists=.env src/server/server.ts"
 files=("$PWD"/.local-services/*.service)
 systemd-analyze --user verify "${files[@]}"
 if [[ ${1:-start} == verify ]]; then exit; fi

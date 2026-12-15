@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { CityMap } from "./map.tsx";
 import { api, Choice, time, Trip, Tips, Spending, Shared } from "./ui.tsx";
-import { campuses, compare, parse, type Place, type Route } from "./core.ts";
+import { campuses, compare, parse, type Place, type Route } from "../shared/core.ts";
 import "@fontsource-variable/dm-sans";
 import "./style.css";
 const allModes = ["Bus", "Metro", "Walk", "Auto", "Other"];

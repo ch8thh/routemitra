@@ -27,7 +27,7 @@ export function decodeVehicles(bytes: Uint8Array) {
     };
   }[];
 }
-import { campuses, route, type Leg, type Place, type Point } from "./core.ts";
+import { campuses, route, type Leg, type Place, type Point } from "../shared/core.ts";
 
 let index: DatabaseSync;
 function db() {

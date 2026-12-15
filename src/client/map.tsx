@@ -4,7 +4,7 @@ import { api, time } from "./ui.tsx";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MapPin, Check } from "lucide-react";
-import type { Point, Place, Route } from "./core.ts";
+import type { Point, Place, Route } from "../shared/core.ts";
 let sdk: Promise<void>;
 // Fixed crosshair and confirmation interaction adapted from kokonutd's Location Picker on 21st.
 export function CityMap({

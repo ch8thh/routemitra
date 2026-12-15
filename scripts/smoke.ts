@@ -1,6 +1,6 @@
 // Deliberately separate from offline tests. Prints counts only.
-import { live, plan, search } from "./provider.ts";
-import { campuses } from "./core.ts";
+import { live, plan, search } from "../src/server/provider.ts";
+import { campuses } from "../src/shared/core.ts";
 if (!live || !process.env.GOOGLE_SERVER_KEY)
   throw Error("Configure Google before running billed smoke tests");
 const [east] = await search("Indiranagar Metro Station Bengaluru");

@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
-import { otpPlan, stops } from "./otp.ts";
-import { campuses, ist, type Route } from "./core.ts";
+import { otpPlan, stops } from "../src/server/otp.ts";
+import { campuses, ist, type Route } from "../src/shared/core.ts";
 const places = [
   campuses[0],
   ...["Majestic", "Indiranagar", "Jayanagar", "Yeshwanthpur", "MG Road"].map(
@@ -63,6 +63,6 @@ for (const [a, b] of [
   }
 }
 writeFileSync(
-  "saved-routes.json",
+  "data/saved-routes.json",
   JSON.stringify({ day, places, trips }) + "\n",
 );

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ist, type Route, type Point } from "./core.ts";
+import { ist, type Route, type Point } from "../shared/core.ts";
 export async function api(k: string, b: unknown = {}) {
   const res = await fetch("/api/" + k, {
     method: "POST",
