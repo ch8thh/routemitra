@@ -1,3 +1,4 @@
+import { BuildNotice } from "./BuildNotice.tsx";
 import { JourneyOptions } from "./Journey.tsx";
 import { Saved } from "./Saved.tsx";
 import { createRoot } from "react-dom/client";
@@ -805,6 +806,9 @@ createRoot(document.getElementById("root")!).render(
   location.hash.length === 65 ? (
     <Shared token={location.hash.slice(1)} />
   ) : (
-    <App />
+    <>
+      <BuildNotice />
+      <App />
+    </>
   ),
 );

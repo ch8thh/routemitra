@@ -1,3 +1,4 @@
+import { checkJourney } from "./journey-check.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser = await chromium.launch({
@@ -39,7 +40,7 @@ try {
     );
     await cards.first().click();
     const timeline = page.locator(".timeline");
-    await timeline.waitFor();
+    await checkJourney(page, 0);
     const steps = await timeline.innerText();
     for (const phrase of [
       "Board Green Line",
@@ -56,6 +57,7 @@ try {
     assert.equal(await path(), initial);
     await cards.first().click();
     await cards.nth(1).click();
+    await checkJourney(page, 1);
     assert.equal(await timeline.count(), 1);
     assert.equal(await cards.first().getAttribute("aria-expanded"), "false");
     assert.notEqual(await path(), initial);

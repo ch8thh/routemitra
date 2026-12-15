@@ -1,3 +1,4 @@
+import { checkJourney } from "./journey-check.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser = await chromium.launch({
@@ -31,7 +32,15 @@ try {
     async function search() {
       await click("Find routes");
       await page.locator(".option").first().click();
-      await page.locator("#results article ol").first().waitFor();
+      await checkJourney(page, 0);
+      if ((await page.locator(".option").count()) > 1) {
+        await page.locator(".option").nth(1).click();
+        await checkJourney(page, 1);
+        await page.locator(".option").nth(1).click();
+        assert.equal(await page.locator(".timeline").count(), 0);
+        await page.locator(".option").first().click();
+        await checkJourney(page, 0);
+      }
       assert((await page.locator(".leaflet-overlay-pane path").count()) > 0);
       assert(
         await page.evaluate(

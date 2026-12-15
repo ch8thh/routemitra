@@ -257,7 +257,7 @@ export function JourneyOptions({
                 onSelect(i, !expanded);
                 if (!expanded)
                   requestAnimationFrame(() =>
-                    btn.scrollIntoView({ block: "nearest" }),
+                    btn.scrollIntoView({ block: "start" }),
                   );
               }}
             >
