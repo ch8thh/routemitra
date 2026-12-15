@@ -1,0 +1,64 @@
+{
+  "name": "routemitra",
+  "version": "1.0.0",
+  "description": "Bengaluru commute planner for BMTC, Namma Metro and walking routes",
+  "scripts": {
+    "test": "node --test tests/test.ts",
+    "start": "node --env-file-if-exists=.env src/server/server.ts",
+    "build": "vite build",
+    "lint": "oxlint src tests scripts vercel.ts",
+    "typecheck": "tsc --noEmit",
+    "smoke": "node --env-file=.env scripts/smoke.ts",
+    "browser": "node tests/browser/browser.mjs",
+    "otp": "bash scripts/otp.sh",
+    "otp:build": "bash scripts/otp.sh build",
+    "otp:test": "node tests/browser/otp-browser.mjs",
+    "demo": "bash scripts/demo.sh",
+    "demo:stop": "bash scripts/demo.sh stop",
+    "autostart": "bash scripts/demo.sh enable",
+    "autostart:off": "bash scripts/demo.sh disable",
+    "snapshots": "node scripts/snapshots.ts",
+    "saved:test": "node tests/browser/saved-browser.mjs",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ch8thh/routemitra.git"
+  },
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/ch8thh/routemitra/issues"
+  },
+  "homepage": "https://github.com/ch8thh/routemitra#readme",
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@googlemaps/polyline-codec": "^1.0.28",
+    "@vercel/config": "^0.16.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^1.92.0",
+    "protobufjs": "^8.8.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/google.maps": "^3.67.1",
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "oxlint": "^1.98.0",
+    "playwright": "^1.66.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=26"
+  }
+}
