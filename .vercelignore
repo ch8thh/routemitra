@@ -1,0 +1,5 @@
+.env*
+*.db*
+.local-services
+.taste-skill
+.21st

@@ -13,7 +13,13 @@
     "browser": "node browser.mjs",
     "otp": "bash otp.sh",
     "otp:build": "bash otp.sh build",
-    "otp:test": "node otp-browser.mjs"
+    "otp:test": "node otp-browser.mjs",
+    "demo": "bash demo.sh",
+    "demo:stop": "bash demo.sh stop",
+    "autostart": "bash demo.sh enable",
+    "autostart:off": "bash demo.sh disable",
+    "snapshots": "node snapshots.ts",
+    "saved:test": "node saved-browser.mjs"
   },
   "repository": {
     "type": "git",
@@ -30,6 +36,7 @@
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@googlemaps/polyline-codec": "^1.0.28",
+    "@vercel/config": "^0.16.0",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
     "leaflet": "^1.9.4",

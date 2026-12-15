@@ -5,3 +5,4 @@ dist
 !.env.example
 .taste-skill
 .21st
+.local-services/
