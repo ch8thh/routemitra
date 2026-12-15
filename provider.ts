@@ -1,5 +1,7 @@
 import codec from "@googlemaps/polyline-codec";
 import { campuses, route, type Place, type Leg, type Point } from "./core.ts";
+import { otpPlan, stops } from "./otp.ts";
+export const otp = process.env.PROVIDER === "otp";
 export const live = process.env.PROVIDER === "google";
 const demo: Place[] = [
   { name: "Indiranagar Metro", p: [12.978, 77.638] },
@@ -36,6 +38,7 @@ async function googleCall(url: string, body: unknown, mask: string) {
   return res.json();
 }
 export async function search(q: string) {
+  if (otp) return stops(q);
   const local = [...campuses, ...(live ? [] : demo)].filter(
     (x) =>
       x.name.toLowerCase().includes(q.toLowerCase()) ||
@@ -141,10 +144,12 @@ export async function plan(
   arrival: boolean,
   order: string,
   auto: boolean,
+  modes?: string[],
 ) {
   if (a.p.join() === b.p.join()) throw Error("Outside valid trip range");
   if (!inside(a.p) || !inside(b.p))
     throw Error("Outside Bengaluru search area");
+  if (otp) return otpPlan(a, b, time, arrival, auto, modes);
   if (!live)
     return [0, 1, 2].map((i) => {
       let clock = arrival ? time - [33, 43, 50][i] * 60000 : time;

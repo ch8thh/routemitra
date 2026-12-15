@@ -27,24 +27,27 @@ import "./style.css";
 const allModes = ["Bus", "Metro", "Walk", "Auto", "Other"];
 const icons: any = { Bus, Metro: TrainFront, Walk: Footprints, Auto: Car };
 const min = (ms: number) => Math.round(ms / 60000) + " min";
-function Picker({ label, p, set, pin, locate }: any) {
+function Picker({ label, p, set, pin, locate, otp }: any) {
+  const generation = useRef(0);
   const [items, I] = useState<any[]>([]),
     [state, S] = useState("");
   useEffect(() => {
+    generation.current++;
     I([]);
     S("");
     if (!p?.name || p.p) return;
+    const rev = generation.current;
     let current = true;
     S("Searching…");
     const t = setTimeout(async () => {
       try {
         const matches = await api("search", { q: p.name });
-        if (current) {
+        if (current && rev === generation.current) {
           I(matches);
           S(matches.length ? "" : "No matches. Try a map pin.");
         }
       } catch (e) {
-        if (current) S(String(e));
+        if (current && rev === generation.current) S(String(e));
       }
     }, 350);
     return () => {
@@ -73,6 +76,29 @@ function Picker({ label, p, set, pin, locate }: any) {
         </button>
       </div>
       <small role="status">{state}</small>
+      {otp && p?.name?.trim().length >= 3 && !p.p && (
+        <button
+          onClick={async () => {
+            const seq = ++generation.current;
+            S("Checking OpenStreetMap…");
+            try {
+              const hits = await api("address", { q: p.name });
+              if (seq !== generation.current) return;
+              I(hits);
+              S(
+                hits.length
+                  ? "© OpenStreetMap contributors"
+                  : "No address found. Try a pin.",
+              );
+            } catch {
+              if (seq !== generation.current) return;
+              S("Address search unavailable. Select a stop or use a pin.");
+            }
+          }}
+        >
+          Search address on OpenStreetMap
+        </button>
+      )}
       {items.map((v, i) => (
         <button className="match" key={i} onClick={() => set(v)}>
           {v.name} {v.credits?.map((c: any) => c.provider).join(", ")}
@@ -116,6 +142,7 @@ function App() {
   const ref = useRef<HTMLElement>(null);
   async function refresh(init = false) {
     const c = await api("config");
+    if (!config && c.otp) U(allModes.filter((m) => m !== "Auto"));
     C(c);
     if (c.user) {
       const m = await api("me");
@@ -186,6 +213,7 @@ function App() {
       time: usual || when === "Now" ? undefined : at,
       when: usual ? "Now" : when,
       order,
+      modes,
       auto: modes.includes("Auto"),
     });
     if (request === rev.current) {
@@ -315,9 +343,11 @@ function App() {
       <main>
         <section className="panel" ref={ref}>
           <small className="flag">
-            {config.live
-              ? "Google Maps · Bengaluru"
-              : "Demo data · simulated trips"}{" "}
+            {config.otp
+              ? "Bengaluru · Reclaim GTFS"
+              : config.live
+                ? "Google Maps · Bengaluru"
+                : "Demo data · simulated trips"}{" "}
             / IST
           </small>
           {msg && (
@@ -330,6 +360,7 @@ function App() {
               <h1>Plan your commute</h1>
               <div className="places">
                 <Picker
+                  otp={config.otp}
                   label="From"
                   p={a}
                   set={(p: Place) => {
@@ -368,6 +399,7 @@ function App() {
                   <ArrowUpDown />
                 </button>
                 <Picker
+                  otp={config.otp}
                   label="To"
                   p={b}
                   set={(p: Place) => {
@@ -377,7 +409,7 @@ function App() {
                   pin={() => P("destination")}
                 />
               </div>
-              {!config.live && (
+              {!config.live && !config.otp && (
                 <div className="row quick">
                   Try{" "}
                   {["Indiranagar Metro", "Majestic"].map((name) => (
@@ -501,7 +533,9 @@ function App() {
                         ? ["Bus", "Walk"]
                         : /metro only/i.test(query)
                           ? ["Metro", "Walk"]
-                          : allModes,
+                          : config.otp
+                            ? allModes.filter((m) => m !== "Auto")
+                            : allModes,
                     );
                     E(
                       "Review places, date, modes and budget. Confirm with Find routes.",
@@ -513,6 +547,12 @@ function App() {
               </details>
               {routes && (
                 <section id="results">
+                  {config.otp && (
+                    <p>
+                      Reclaim schedules and fare estimates may differ from
+                      actual service. Only recent GPS matches are shown.
+                    </p>
+                  )}
                   <h2>{ranked.length} options returned</h2>
                   {!ranked.length && (
                     <p>No matching trips. Check filters, time or coverage.</p>
@@ -551,7 +591,11 @@ function App() {
                           return (
                             <span key={j}>
                               <Icon />
-                              {l.mode === "Walk" ? l.meters + " m" : l.mode}
+                              {l.mode === "Walk"
+                                ? l.meters + " m"
+                                : l.trip
+                                  ? l.line
+                                  : l.mode}
                             </span>
                           );
                         })}
@@ -620,6 +664,25 @@ function App() {
                             <p>
                               {time(l.start)} {l.from} → {time(l.end)} {l.to}
                             </p>
+                            {config.otp && l.trip && (
+                              <p>
+                                {l.realtime
+                                  ? "Reclaim prediction · check stop display"
+                                  : "Scheduled"}
+                                {l.mode === "Metro" &&
+                                  " · Platform " +
+                                    (l.platform ||
+                                      "unavailable · follow station signs")}
+                              </p>
+                            )}
+                            {l.directions?.length ? (
+                              <details>
+                                <summary>Directions</summary>
+                                {l.directions.map((s, i) => (
+                                  <p key={i}>{s}</p>
+                                ))}
+                              </details>
+                            ) : null}
                             {l.mode === "Bus" && (
                               <p>
                                 {l.community?.latest
@@ -703,12 +766,13 @@ function App() {
               <h1>Privacy</h1>
               <p>
                 Search and trip coordinates go to our server and in Google mode
-                to Google. Demo tiles reveal the map area to OpenStreetMap. We
-                store account email, password hash, sessions, saved places,
-                spending, community activity and trip status. Reports are pruned
-                on new submissions after seven days. Tips are public. GPS
-                sharing stores the latest point until revoked or cleared. Anyone
-                with the link can read it until expiry. Avoid posting addresses.
+                to Google. Address searches in open mode go to Nominatim. Open
+                and demo tiles reveal the map area to OpenStreetMap. We store
+                account email, password hash, sessions, saved places, spending,
+                community activity and trip status. Reports are pruned on new
+                submissions after seven days. Tips are public. GPS sharing
+                stores the latest point until revoked or cleared. Anyone with
+                the link can read it until expiry. Avoid posting addresses.
               </p>
               <a href="https://policies.google.com/privacy">
                 Google Privacy Policy
@@ -794,6 +858,11 @@ function App() {
           <footer>
             <button onClick={() => go("Privacy")}>Privacy</button>
             <button onClick={() => go("Terms")}>Terms</button>{" "}
+            {config.otp && (
+              <a href="https://github.com/reclaimchennai/India_GTFS">
+                Reclaim · Vonter · India Metro (ODbL)
+              </a>
+            )}
             <a href="https://www.openstreetmap.org/copyright">
               © OpenStreetMap contributors
             </a>

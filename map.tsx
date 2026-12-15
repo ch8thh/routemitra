@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { api, time } from "./ui.tsx";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MapPin, Check } from "lucide-react";
@@ -23,20 +24,24 @@ export function CityMap({
   const base = useRef<google.maps.Map | undefined>(undefined);
   const div = useRef<HTMLDivElement>(null),
     center = useRef<Point>([13, 77.59]);
+  const [tracking, status] = useState("");
   const [error, set] = useState("");
   useEffect(() => {
     let dispose = () => {},
       cancel = false;
+    status("");
     const pts = [a, b].filter(Boolean).map((p) => p!.p);
     const lines =
       r?.legs.map((l) => ({
         path: l.path,
+        dashed: l.mode === "Walk",
         color:
-          l.mode === "Metro"
+          l.color ||
+          (l.mode === "Metro"
             ? "#1861c7"
             : l.mode === "Bus"
               ? "#007559"
-              : "#b14918",
+              : "#b14918"),
       })) || [];
     async function draw() {
       if (config.live) {
@@ -103,7 +108,11 @@ export function CityMap({
           .on("tileerror", () => set("Some map tiles unavailable"))
           .addTo(map);
         lines.forEach((l) =>
-          L.polyline(l.path, { color: l.color, weight: 6 }).addTo(map),
+          L.polyline(l.path, {
+            color: l.color,
+            weight: 6,
+            dashArray: l.dashed ? "4 9" : undefined,
+          }).addTo(map),
         );
         [a, b].forEach(
           (p, i) =>
@@ -123,8 +132,73 @@ export function CityMap({
                 { permanent: true, direction: "top", offset: [0, -17] },
               ),
         );
+        if (config.otp && r) {
+          const rides = r.legs.filter((l) => l.trip);
+          for (const l of rides) {
+            for (const [p, name] of [
+              [l.boarding, l.from],
+              [l.alighting, l.to],
+            ] as const)
+              if (p)
+                L.circleMarker(p, {
+                  radius: 6,
+                  color: l.color || "#075d4c",
+                  fillColor: "white",
+                  fillOpacity: 1,
+                })
+                  .bindTooltip(
+                    Object.assign(document.createElement("span"), {
+                      textContent: l.line + " · " + name,
+                    }),
+                  )
+                  .addTo(map);
+          }
+          const layer = L.layerGroup().addTo(map);
+          const ids = rides.filter((l) => l.mode === "Bus").map((l) => l.trip);
+          const update = async () => {
+            const fixes = await api("positions", { ids }).catch(() => []);
+            if (cancel) return;
+            layer.clearLayers();
+            status("No recent GPS for this trip");
+            for (const f of fixes) {
+              const l = rides.find(
+                (l) =>
+                  l.trip === f.trip &&
+                  f.date === l.serviceDate?.replaceAll("-", ""),
+              );
+              if (l) {
+                status("BMTC GPS · " + time(f.at));
+                L.marker(f.p, {
+                  icon: L.divIcon({
+                    className: "pin p1",
+                    html: "🚌",
+                    iconSize: [34, 34],
+                  }),
+                })
+                  .bindTooltip(
+                    Object.assign(document.createElement("span"), {
+                      textContent: l.line + " · Reclaim GPS · " + time(f.at),
+                    }),
+                    { permanent: true },
+                  )
+                  .addTo(layer);
+              }
+            }
+          };
+          if (ids.length) {
+            void update();
+            const timer = setInterval(update, 60000);
+            dispose = () => {
+              clearInterval(timer);
+              map.remove();
+            };
+          }
+        }
         if (pts.length > 1)
-          map.fitBounds(pts, { padding: [55, 65], maxZoom: 16 });
+          map.fitBounds(pts.concat(lines.flatMap((l) => l.path)), {
+            padding: [55, 65],
+            maxZoom: 16,
+          });
         const sync = () => {
           const c = map.getCenter();
           center.current = [c.lat, c.lng];
@@ -142,6 +216,7 @@ export function CityMap({
   return (
     <aside aria-label="Bengaluru map">
       <div ref={div} className="map" />
+      {tracking && !picking && <small className="gps">{tracking}</small>}
       {error && <small className="warning">{error}</small>}
       {picking && (
         <>

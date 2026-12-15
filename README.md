@@ -1,4 +1,5 @@
 # routemitra
+**Bengaluru bus and metro routing without Google billing** — [OpenTripPlanner setup and restart guide](OPEN-DATA.md).
 
 RouteMitra is a Bengaluru student commute planner. The default is **fixture mode**. All services, paths, stops, prices and times in that mode are synthetic. Do not navigate with them.
 
@@ -38,7 +39,7 @@ BASE_URL=http://127.0.0.1:3012 CHROME=/usr/bin/chromium npm run browser
 5. Select a route and start a trip. Keep Trip open. Use manual controls or enable foreground GPS alerts. Alerts use approximate distance to the current step endpoint (350 m), including alighting points. Intermediate stops are unavailable. GPS does not advance steps automatically. Check the stop name yourself. Background tabs, locked phones, power saving and denied permissions can interrupt updates. No push, emergency response or guaranteed delivery.
 6. Create a link only for a trusted recipient. Copy it to a separate browser. The fragment contains a random bearer secret. The server stores its hash. Status and time are shared for two hours. GPS requires a separate opt-in and sends at most once per 15 seconds on position changes. The recipient polls every 15 seconds and sees a stale indicator after 90 seconds. Stopping GPS leaves the last point visible until revocation or expiry. New links replace previous links. Ending or marking arrival revokes immediately. Reloading loses in-memory steps and the copyable URL. An active trip can still be checked in, revoked or ended.
 
-## Production provider decision
+## Original Google provider decision (before the open-data integration)
 
 Checked December 2026. No credentials were present. No live operator coverage is claimed.
 

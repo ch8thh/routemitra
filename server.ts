@@ -10,7 +10,8 @@ import {
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { campuses, evidence, ist } from "./core.ts";
-import { search, plan, live, inside } from "./provider.ts";
+import { positions, address } from "./otp.ts";
+import { search, plan, live, otp, inside } from "./provider.ts";
 const db = new DatabaseSync(process.env.DB || "mitra.db");
 const get = (sql: string, ...p: (string | number)[]): any =>
   db.prepare(sql).get(...p);
@@ -92,10 +93,14 @@ app.post("/api/:action", async (req, res) => {
     if (k === "config")
       return send({
         live,
+        otp,
         key: live ? process.env.GOOGLE_BROWSER_KEY : null,
         user,
         mod,
       });
+    if (otp && k === "address") return send(await address(str.parse(b.q)));
+    if (otp && k === "positions")
+      return send(await positions(z.array(str).max(10).parse(b.ids)));
     if (k === "search") return send(await search(str.parse(b.q)));
     if (k === "plan") {
       const { a, c, time, when, order, auto } = z
@@ -115,6 +120,7 @@ app.post("/api/:action", async (req, res) => {
         when === "Arrive by",
         order,
         auto,
+        z.array(str).max(6).optional().parse(b.modes),
       );
       for (const r of routes) {
         const rides = r.legs.filter((l) => l.mode !== "Walk");
@@ -401,7 +407,7 @@ app.post("/api/:action", async (req, res) => {
       e instanceof z.ZodError
         ? "Check required fields and Bengaluru bounds"
         : e instanceof Error &&
-            /^(Google|Quota|Outside|Incomplete)/.test(e.message)
+            /^(Google|Address|Routing|Quota|Outside|Incomplete)/.test(e.message)
           ? e.message
           : "Request failed. Check input or retry later.",
     );

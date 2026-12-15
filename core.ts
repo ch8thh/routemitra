@@ -10,6 +10,14 @@ export type Leg = {
   start: number;
   end: number;
   path: Point[];
+  boarding?: Point;
+  alighting?: Point;
+  directions?: string[];
+  trip?: string;
+  serviceDate?: string;
+  color?: string;
+  platform?: string;
+  realtime?: boolean;
   meters: number;
   community?: ReturnType<typeof evidence>;
   agency?: string;

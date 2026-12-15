@@ -162,3 +162,31 @@ test("Google request boundary, empty coverage, quota failure and Places result",
     delete process.env.PROVIDER;
   }
 });
+
+import { convert, decodeVehicles } from "./otp.ts";
+test("OTP preserves boarding, direction and realtime fields without inventing platforms", () => {
+  const l = convert({
+    mode: "BUS",
+    startTime: 1000,
+    endTime: 5000,
+    from: { name: "A", lat: 13, lon: 77.5 },
+    to: { name: "B", lat: 13, lon: 77.6 },
+    route: { shortName: "Test" },
+    trip: { gtfsId: "BMTC:example" },
+    headsign: "North",
+    distance: 123,
+    realTime: true,
+  });
+  assert.equal(l.line, "Test");
+  assert.deepEqual(l.boarding, [13, 77.5]);
+  assert.equal(l.realtime, true);
+  assert.equal(l.platform, undefined);
+  assert.equal(l.head, "North");
+});
+test("VehiclePositions decodes a vehicle and ignores unneeded fields", () => {
+  const bytes = Buffer.from("1210220e0a080a01581a0331323322002801", "hex");
+  const [entry] = decodeVehicles(bytes);
+  assert.equal(entry.vehicle?.trip?.tripId, "X");
+  assert.equal(entry.vehicle?.trip?.startDate, "123");
+  assert.equal(entry.vehicle?.timestamp, 1);
+});

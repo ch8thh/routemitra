@@ -1,0 +1,10 @@
+{
+  "updaters": [
+    {
+      "type": "stop-time-updater",
+      "feedId": "BMTC",
+      "frequency": "3m",
+      "url": "https://maps.reclaim.city/bengaluru/rt/trip_updates.pb"
+    }
+  ]
+}
