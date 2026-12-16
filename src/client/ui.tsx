@@ -1,9 +1,20 @@
+import { tr, Language, useLanguage } from "./language.tsx";
 import { transit } from "./transit.ts";
 export const browserPlanner = import.meta.env.VITE_PLANNER === "browser";
-import { useState, useEffect } from "react";
-import { ist, type Route, type Point } from "../shared/core.ts";
+import { useRef, useState, useEffect } from "react";
+import {
+  distance,
+  savings,
+  nearbyAlert,
+  spending,
+  type Leg,
+  ist,
+  type Route,
+  type Point,
+} from "../shared/core.ts";
 export async function api(k: string, b: unknown = {}) {
-  if (browserPlanner && (k === "search" || k === "plan")) return transit(k, b);
+  if (browserPlanner && (k === "search" || k === "plan" || k === "service"))
+    return transit(k, b);
   const res = await fetch("/api/" + k, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -13,7 +24,7 @@ export async function api(k: string, b: unknown = {}) {
   if (!res.ok)
     throw Error(
       (await res.json().catch(() => null))?.message ||
-        "Service busy. Try again later.",
+        tr("Service busy. Try again later."),
     );
   return res.json();
 }
@@ -21,16 +32,30 @@ export const time = (ms: number) => ist(ms).replace("T", " ") + " IST";
 export function Choice({ label, value, items, set }: any) {
   return (
     <label>
-      {label}
+      {tr(label)}
       <select value={value} onChange={(e) => set(e.target.value)}>
         {items.map((s: string) => (
-          <option key={s}>{s}</option>
+          <option key={s} value={s}>
+            {tr(s)}
+          </option>
         ))}
       </select>
     </label>
   );
 }
 export function Tips({ campus, r, user, mod }: any) {
+  const [filter, F] = useState(""),
+    [sort, O] = useState("Recommended"),
+    [context, C] = useState("");
+  const topics: [string, string][] = (r?.legs ?? []).flatMap((l: Leg) =>
+    l.tracking
+      ? [
+          ["route:" + l.tracking.route, l.line],
+          ["stop:" + l.tracking.from, l.from],
+          ["stop:" + l.tracking.to, l.to],
+        ]
+      : [],
+  );
   const [list, set] = useState<any[]>([]),
     [topic, T] = useState("Campus"),
     [body, B] = useState(""),
@@ -53,7 +78,8 @@ export function Tips({ campus, r, user, mod }: any) {
     await refresh();
   }
   const relevance = (t: any) =>
-    (r?.legs.some((l: any) =>
+    (topics.some(([key]) => key === t.context) ||
+    r?.legs.some((l: any) =>
       [l.line, l.from, l.to].some(
         (s) => s?.toLowerCase() === t.topic.toLowerCase(),
       ),
@@ -66,68 +92,116 @@ export function Tips({ campus, r, user, mod }: any) {
     (t.at - Date.now()) / 86400000;
   return (
     <section>
-      <h2>{campus} community tips</h2>
-      <p>Rider advice · unverified</p>
+      <h2>
+        {campus} {tr("community tips")}
+      </h2>
+      <p>{tr("Advice is unverified. Badges describe the author only.")}</p>
+      <label>
+        {tr("Filter tips")}
+        <input
+          type="search"
+          value={filter}
+          onChange={(e) => F(e.target.value)}
+        />
+      </label>
+      <Choice
+        label={tr("Sort tips")}
+        value={sort}
+        set={O}
+        items={["Recommended", "Newest", "Most votes"]}
+      />
       {user && (
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            await write("tip", { campus, topic, body, id });
+            await write("tip", { campus, topic, body, id, context });
             I(undefined);
             B("");
           }}
         >
           <label>
-            Campus, line or stop
-            <input value={topic} onChange={(e) => T(e.target.value)} />
+            {tr("Campus, gate, transfer, line or stop")}
+            <input
+              value={topic}
+              onChange={(e) => {
+                T(e.target.value);
+                C("");
+              }}
+            />
           </label>
+          {topics.map(([key, name], i) => (
+            <button
+              type="button"
+              aria-pressed={context === key}
+              key={i}
+              onClick={() => {
+                T(name);
+                C(key);
+              }}
+            >
+              {name}
+            </button>
+          ))}
           <textarea
-            aria-label="Advice"
-            placeholder="Where should students wait?"
+            aria-label={tr("Advice")}
+            placeholder={tr("Where should students wait?")}
             value={body}
             onChange={(e) => B(e.target.value)}
           />
-          <button>{id ? "Save edit" : "Post tip"}</button>
+          <button>{id ? tr("Save edit") : tr("Post tip")}</button>
         </form>
       )}
       {!list.length && (
-        <p>{unavailable ? "Community tips unavailable." : "No tips yet."}</p>
+        <p>
+          {unavailable ? tr("Community tips unavailable.") : tr("No tips yet.")}
+        </p>
       )}
       {[...list]
-        .sort((a, b) => relevance(b) - relevance(a))
+        .filter((t) =>
+          (t.topic + " " + t.body).toLowerCase().includes(filter.toLowerCase()),
+        )
+        .sort((a, b) =>
+          sort === "Newest"
+            ? b.at - a.at
+            : sort === "Most votes"
+              ? b.votes - a.votes
+              : relevance(b) - relevance(a),
+        )
         .map((t) => (
           <article key={t.id}>
+            <Author data={t.author} />
             <b>{t.topic}</b> · {time(t.at)}
             <p>{t.body}</p>
-            {t.votes} votes{" "}
+            {t.votes} {tr("votes")}{" "}
             {user && (
               <div className="row">
                 <button
                   onClick={() => write("vote", { id: t.id, undo: t.voted })}
                 >
-                  {t.voted ? "Undo vote" : "Upvote"}
+                  {t.voted ? tr("Undo vote") : tr("Upvote")}
                 </button>
                 <button
                   onClick={async () => {
                     await write("flag", { id: t.id });
-                    alert("Reported");
+                    alert(tr("Reported"));
                   }}
                 >
-                  Report
+                  {tr("Report")}
                 </button>
                 {!!t.mine && (
                   <>
                     <button
                       onClick={() => {
                         I(t.id);
+                        C(t.context ?? "");
                         T(t.topic);
                         B(t.body);
                       }}
                     >
-                      Edit
+                      {tr("Edit")}
                     </button>
                     <button onClick={() => write("delete", { id: t.id })}>
-                      Delete
+                      {tr("Delete")}
                     </button>
                   </>
                 )}
@@ -137,7 +211,8 @@ export function Tips({ campus, r, user, mod }: any) {
                       write("moderate", { id: t.id, hidden: !t.hidden })
                     }
                   >
-                    {t.flags} reports · {t.hidden ? "Restore" : "Hide"}
+                    {t.flags} {tr("reports ·")}{" "}
+                    {t.hidden ? tr("Restore") : tr("Hide")}
                   </button>
                 )}
               </div>
@@ -147,7 +222,35 @@ export function Tips({ campus, r, user, mod }: any) {
     </section>
   );
 }
-export function Spending({ rows, seed, refresh }: any) {
+function Author({ data }: { data?: string }) {
+  const a = data && JSON.parse(data);
+  return (
+    <p>
+      {a && (
+        <>
+          {a.name} {tr("· MSRIT ·")} {a.branch} {tr("· Year")} {a.year}{" "}
+          {a.graduation} ·{" "}
+        </>
+      )}
+      {a?.verified
+        ? tr("Verified senior")
+        : a?.year >= 2
+          ? tr("Self-declared senior")
+          : tr("Community")}
+    </p>
+  );
+}
+export function Spending({
+  rows,
+  seed,
+  refresh,
+  budget,
+  journey,
+  clearJourney,
+}: any) {
+  const week = spending(rows);
+  const [linked, link] = useState(journey);
+  const rupees = (n: number) => "₹" + (n / 100).toFixed(2);
   const [day, D] = useState(ist().slice(0, 10)),
     [month, M] = useState(day.slice(0, 7)),
     [price, P] = useState(String(seed ?? "")),
@@ -164,38 +267,118 @@ export function Spending({ rows, seed, refresh }: any) {
       0,
     ) / 100;
   const count = entries.filter((e: any) => e.mode === kind).length;
-  const projected = (total(kind) / count) * +days * +rides;
+  const plan = savings(
+    Math.round(total(kind) * 100),
+    count,
+    Math.round(+pass * 100),
+    +days,
+    +rides,
+    kind === "Metro",
+  );
   return (
-    <section>
-      <h2>Spending · ₹{total().toFixed(2)}</h2>
+    <section id="expenses">
+      <h2>
+        {tr("This week ·")} {rupees(week.total)}
+      </h2>
+      {week.previous != null && (
+        <p>
+          {tr("Previous week ·")} {rupees(week.previous)} · Δ{" "}
+          {rupees(week.total - week.previous)}
+        </p>
+      )}
+      <div className="week">
+        {week.daily.map((v, i) => (
+          <div key={i}>
+            <small>{rupees(v)}</small>
+            <i style={{ height: (80 * v) / Math.max(1, ...week.daily) }} />
+            {tr(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i])}
+          </div>
+        ))}
+      </div>
+      <h2>
+        {tr("Spending · ₹")}
+        {total().toFixed(2)}
+      </h2>
+      {budget > 0 ? (
+        <>
+          <progress
+            aria-label={tr("Monthly budget")}
+            max={budget}
+            value={total() * 100}
+          />
+          <p>
+            {total() * 100 >= budget
+              ? tr("Budget reached")
+              : total() * 100 >= budget * 0.8
+                ? tr("Approaching budget")
+                : tr("Remaining budget")}{" "}
+            · {rupees(Math.abs(budget - total() * 100))}{" "}
+            {total() * 100 > budget ? tr("over") : ""} / {rupees(budget)}
+          </p>
+        </>
+      ) : (
+        <p>{tr("Set a monthly budget in Student settings.")}</p>
+      )}
+      <details>
+        <summary>{tr("Monthly history")}</summary>
+        {Object.keys(week.months)
+          .sort()
+          .reverse()
+          .map((m) => (
+            <button key={m} onClick={() => M(m)}>
+              {m} · {rupees(week.months[m])}
+            </button>
+          ))}
+      </details>
+      {!entries.length && <p>{tr("No expenses logged this month.")}</p>}
       <input
-        aria-label="Month"
+        aria-label={tr("Month")}
         type="month"
         value={month}
         onChange={(e) => M(e.target.value)}
       />
       <p>
         {["Bus", "Metro", "Auto", "Walk", "Mixed"]
-          .map((m) => m + " ₹" + total(m).toFixed(2))
+          .map((m) => tr(m) + " ₹" + total(m).toFixed(2))
           .join(" · ")}
       </p>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
           await api("expense", {
+            journey: linked,
             id,
             day,
             mode,
             paise: Math.round(+price * 100),
           });
+          link(undefined);
+          clearJourney();
           I(undefined);
           P("");
           M(day.slice(0, 7));
           refresh();
         }}
       >
+        {linked && (
+          <p>
+            {tr(
+              "Completed trip · Confirm or edit the actual fare before saving.",
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                link(undefined);
+                clearJourney();
+                P("");
+              }}
+            >
+              {tr("Skip")}
+            </button>
+          </p>
+        )}
         <input
-          aria-label="Date paid"
+          aria-label={tr("Date paid")}
           required
           type="date"
           value={day}
@@ -203,13 +386,13 @@ export function Spending({ rows, seed, refresh }: any) {
         />
         <div className="row">
           <Choice
-            label="Mode"
+            label={tr("Mode")}
             items={["Mixed", "Bus", "Metro", "Auto", "Walk"]}
             value={mode}
             set={S}
           />
           <label>
-            Actual ₹ paid
+            {tr("Actual ₹ paid")}
             <input
               required
               type="number"
@@ -220,20 +403,22 @@ export function Spending({ rows, seed, refresh }: any) {
             />
           </label>
         </div>
-        <button>{id ? "Update expense" : "Confirm expense"}</button>
+        <button>{id ? tr("Update expense") : tr("Confirm expense")}</button>
       </form>
       {entries.map((e: any) => (
         <div className="row" key={e.id}>
-          {e.day} {e.mode} ₹{e.paise / 100}
+          {e.day} {tr(e.mode)} ₹{e.paise / 100}
           <button
             onClick={() => {
+              link(undefined);
+              clearJourney();
               D(e.day);
               S(e.mode);
               P(String(e.paise / 100));
               I(e.id);
             }}
           >
-            Edit
+            {tr("Edit")}
           </button>
           <button
             onClick={async () => {
@@ -241,43 +426,70 @@ export function Spending({ rows, seed, refresh }: any) {
               refresh();
             }}
           >
-            Delete
+            {tr("Delete")}
           </button>
         </div>
       ))}
-      <h3>Monthly pass comparison</h3>
+      <h3>{tr("Monthly pass comparison")}</h3>
       <p>
-        Current prices and student eligibility unverified. Enter your eligible
-        monthly cost. Each single-mode entry counts as one ride.
+        {tr(
+          "Current prices and student eligibility unverified. Enter your eligible monthly bus pass cost or discounted metro fare per ride. Metro cards are pay per trip. Each single-mode entry counts as one ride.",
+        )}
       </p>
-      <Choice label="Compare" items={["Bus", "Metro"]} value={kind} set={K} />
+      <Choice
+        label={tr("Compare")}
+        items={["Bus", "Metro"]}
+        value={kind}
+        set={(v: string) => {
+          K(v);
+          A("");
+        }}
+      />
       {[
-        ["Your pass or card ₹", pass, A],
-        ["Days", days, N],
-        ["Trips per day", rides, R],
+        [
+          kind === "Metro"
+            ? tr("Discounted metro fare per ride ₹")
+            : tr("Your pass or card ₹"),
+          pass,
+          A,
+        ],
+        [tr("Days"), days, N],
+        [tr("Trips per day"), rides, R],
       ].map(([label, value, set]: any) => (
-        <label key={label}>
-          {label}
+        <label key={tr(label)}>
+          {tr(label)}
           <input
             type="number"
-            min="1"
+            min={set === A ? ".01" : "1"}
+            step={set === A ? ".01" : "1"}
+            max={set === A ? 100000 : set === N ? 31 : 50}
             value={value}
             onChange={(e) => set(e.target.value)}
           />
         </label>
       ))}
-      {count && +pass > 0 && +days > 0 && +rides > 0 ? (
+      {plan ? (
         <p>
-          Per trip plan ₹{projected.toFixed(2)} total · pass difference ₹
-          {(projected - +pass).toFixed(2)} saved
+          {tr("Average ride ₹")}
+          {(total(kind) / count).toFixed(2)} {tr("· projected ₹")}
+          {(plan.projected / 100).toFixed(2)} ·{" "}
+          {plan.saved > 0 ? (
+            <>
+              {tr("Consider this option · ₹")}
+              {(plan.saved / 100).toFixed(2)} {tr("saved")}
+            </>
+          ) : (
+            tr("No projected savings")
+          )}
         </p>
       ) : (
-        <p>Log rides and enter a price to compare.</p>
+        <p>{tr("Log rides and enter a price to compare.")}</p>
       )}
     </section>
   );
 }
 export function Shared({ token }: { token: string }) {
+  useLanguage();
   const [data, set] = useState<any>();
   useEffect(() => {
     const poll = () =>
@@ -290,47 +502,101 @@ export function Shared({ token }: { token: string }) {
   }, [token]);
   return (
     <section>
-      <h1>Shared trip</h1>
+      <Language />
+      <h1>{tr("Shared trip")}</h1>
       {data ? (
         <>
-          <h2>{data.status}</h2>
-          {time(data.at)}
+          <h2>{tr(data.status)}</h2>
+          {tr("Last status update ·")} {time(data.at)}
+          {data.eta && (
+            <p>
+              {tr("Estimated arrival ·")} {time(data.eta)}
+            </p>
+          )}
           <p>
             {data.location
               ? data.location +
                 " · " +
                 time(data.located) +
                 (Date.now() - data.located > 90000
-                  ? " · updates interrupted"
+                  ? tr(" · updates interrupted")
                   : "")
-              : "No location shared"}
+              : tr("No location shared")}
           </p>
-          Expires {time(data.expires)}
+          {tr("Expires")} {time(data.expires)}
         </>
       ) : data === null ? (
-        "Expired, revoked or unavailable"
+        tr("Expired, revoked or unavailable")
       ) : (
-        "Checking…"
+        tr("Checking…")
       )}
     </section>
   );
 }
 export function Trip({
   trip,
+  owner,
+  report,
+  complete,
   r,
   refresh,
 }: {
   trip: any;
+  owner: number;
+  report: (l: Leg) => void;
+  complete: (id: number) => void;
   r?: Route;
   refresh: () => void;
 }) {
-  const [step, S] = useState(0),
+  const key = "rm-trip-" + owner;
+  function read() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || "null");
+      return saved?.id === trip.id ? saved : undefined;
+    } catch {
+      return;
+    }
+  }
+  const alerted = useRef(new Set<number>(read()?.alerted ?? []));
+  function persist(step: number) {
+    try {
+      const data = read();
+      if (data)
+        localStorage.setItem(
+          key,
+          JSON.stringify({ ...data, step, alerted: [...alerted.current] }),
+        );
+    } catch {}
+  }
+  const [step, S] = useState<number>(() => read()?.step ?? 0),
     [gps, G] = useState(false),
-    [publish, P] = useState(false),
+    [publish, P] = useState<string | false>(false),
     [link, L] = useState(""),
     [notice, N] = useState("");
   const leg = r?.legs[step],
-    target = leg?.path.at(-1);
+    target = leg?.alighting ?? leg?.path.at(-1);
+  const [meters, setMeters] = useState<number>();
+  useEffect(() => {
+    persist(step);
+    setMeters(undefined);
+    N("");
+  }, [step]);
+  useEffect(() => {
+    if (!trip.expires) return;
+    const t = setTimeout(
+      () => {
+        P(false);
+        L("");
+        refresh();
+      },
+      Math.max(0, trip.expires - Date.now()),
+    );
+    return () => clearTimeout(t);
+  }, [trip.expires]);
+  function stopPublishing() {
+    if (publish) void api("unlocate", { id: trip.id });
+    P(false);
+  }
   async function act(k: string) {
     const res = await api(k, { id: trip.id });
     if (k === "share") P(false);
@@ -339,15 +605,23 @@ export function Trip({
       L("");
       P(false);
     }
-    refresh();
+    if (k === "end" || k === "arrive") {
+      G(false);
+      P(false);
+      try {
+        localStorage.removeItem(key);
+      } catch {}
+    }
+    await refresh();
+    if (k === "arrive" || k === "end") complete(trip.id);
   }
   useEffect(() => {
     if (!gps) return;
-    N("");
+    let active = true;
     function deny() {
       G(false);
-      P(false);
-      N("Location unavailable. Advance manually.");
+      stopPublishing();
+      N(tr("Location unavailable. Advance manually."));
     }
     if (!navigator.geolocation) {
       deny();
@@ -358,90 +632,167 @@ export function Trip({
       (pos) => {
         const p: Point = [pos.coords.latitude, pos.coords.longitude];
         if (
-          target &&
-          Math.hypot(p[0] - target[0], p[1] - target[1]) * 111000 < 350
+          !active ||
+          Date.now() - pos.timestamp > 30000 ||
+          pos.coords.accuracy > 80
         )
-          N("Within about 350 m. Prepare for " + (leg?.to || "the next step"));
-        if (publish && Date.now() - last > 15000) {
+          return;
+        if (target) {
+          const d = distance(p, target);
+          setMeters(Math.round(d));
+          const alert = nearbyAlert(r!.legs, step, d, pos.coords.accuracy);
+          if (alert && !alerted.current.has(step)) {
+            alerted.current.add(step);
+            persist(step);
+            N(tr("Within about 350 m. ") + tr(alert) + " · " + leg?.to);
+          }
+        }
+        if (publish && trip.expires > Date.now() && Date.now() - last > 15000) {
           last = Date.now();
-          void api("locate", { id: trip.id, p })
+          void api("locate", { id: trip.id, p, key: publish })
             .then(() => refresh())
             .catch(() => {
               P(false);
-              N("Sharing interrupted");
+              N(tr("Sharing interrupted"));
             });
         }
       },
       deny,
       { enableHighAccuracy: true },
     );
-    return () => navigator.geolocation.clearWatch(watch);
-  }, [gps, publish, step, trip.id, target]);
+    return () => {
+      active = false;
+      navigator.geolocation.clearWatch(watch);
+    };
+  }, [gps, publish, step, trip.id, trip.expires, target]);
   return (
     <section>
-      <h2>{trip.status}</h2>
+      <h2>{tr(trip.status)}</h2>
       {!leg && (
         <p>
-          Route steps unavailable after reload. Return to Plan to restart
-          navigation.
+          {tr(
+            "Route steps unavailable on this device. Return to Plan to restart navigation.",
+          )}
         </p>
       )}
       {leg && (
         <>
+          <p>
+            {step + 1} / {r?.legs.length} · {leg.from} · {leg.head}
+          </p>
           <strong>
-            {leg.mode} · {leg.line} → {leg.to || "end of step"}
+            {tr(leg.mode)} · {leg.line} → {leg.to || tr("end of step")}
           </strong>
           <p>
-            Next connection ·{" "}
+            {tr("Next connection ·")}{" "}
             {r?.legs.slice(step + 1).find((l) => l.mode !== "Walk")?.from ||
-              "None"}
+              tr("None")}
           </p>
+          {meters != null && gps && (
+            <p>
+              {meters} {tr("m")}
+            </p>
+          )}
+          {leg.mode === "Bus" && (
+            <button onClick={() => report(leg)}>{tr("Report bus")}</button>
+          )}
+          <ol>
+            {r?.legs.slice(step + 1).map((l, i) => (
+              <li key={i}>
+                {tr(l.mode)} · {l.line} → {l.to}
+              </li>
+            ))}
+          </ol>
           <button disabled={!step} onClick={() => S(step - 1)}>
-            Previous
+            {tr("Previous")}
           </button>
           <button disabled={!r?.legs[step + 1]} onClick={() => S(step + 1)}>
-            Next step
+            {tr("Next step")}
           </button>
           <button
             onClick={() => {
               G(!gps);
-              P(false);
+              stopPublishing();
             }}
           >
-            {gps ? "Stop GPS" : "Near-stop alerts"}
+            {gps ? tr("Stop GPS") : tr("Near-stop alerts")}
           </button>
         </>
       )}
-      <p role="alert">{notice}</p>
+      <p role="alert">{tr(notice)}</p>
+      <h2 id="share">{tr("Share trip")}</h2>
       <p>
-        Anyone with the link sees status and check-in time for two hours. Exact
-        coordinates only if enabled. Keep this view open for updates.
+        {tr(
+          "Alerts require this tab to stay active. Suspended browsers may stop GPS. RouteMitra cannot provide emergency help.",
+        )}
+      </p>
+      <p>
+        {tr(
+          "Anyone with the link sees status and check-in time for two hours. Exact coordinates only if enabled. Keep this view open for updates.",
+        )}
       </p>
       <div className="row">
-        <button onClick={() => act("share")}>Create private link</button>
-        <button onClick={() => act("check")}>Check in</button>
+        <button onClick={() => act("share")}>
+          {tr("Create private link")}
+        </button>
+        <button onClick={() => act("check")}>{tr("Check in")}</button>
       </div>
       {trip.expires > Date.now() && (
         <>
           {link && (
             <input
-              aria-label="Copy private link"
+              aria-label={tr("Copy private link")}
               readOnly
               value={link}
               onFocus={(e) => e.target.select()}
             />
           )}
-          <button disabled={!gps} onClick={() => P(!publish)}>
-            {publish ? "Stop GPS updates" : "Share GPS too"}
+          {link && (
+            <>
+              {navigator.clipboard && (
+                <button
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(link);
+                    N(tr("Link copied"));
+                  }}
+                >
+                  {tr("Copy link")}
+                </button>
+              )}
+              {typeof navigator.share === "function" && (
+                <button
+                  onClick={() =>
+                    navigator
+                      .share({ url: link })
+                      .catch(() => N(tr("Share cancelled")))
+                  }
+                >
+                  {tr("Share via apps")}
+                </button>
+              )}
+            </>
+          )}
+          <button
+            disabled={!gps}
+            onClick={async () => {
+              if (publish) stopPublishing();
+              else P((await api("publish", { id: trip.id })).key);
+            }}
+          >
+            {publish ? tr("Stop GPS updates") : tr("Share GPS too")}
           </button>
-          <button onClick={() => act("revoke")}>Revoke link</button>
+          <button onClick={() => act("revoke")}>{tr("Revoke link")}</button>
           <p>
-            {trip.located ? "Last sent " + time(trip.located) : "No GPS sent"}
+            {trip.located
+              ? tr("Last sent ") + time(trip.located)
+              : tr("No GPS sent")}
           </p>
         </>
       )}
-      <button onClick={() => act("arrive")}>Mark arrived & revoke</button>
-      <button onClick={() => act("end")}>End trip</button>
+      <button onClick={() => act("arrive")}>
+        {tr("Mark arrived & revoke")}
+      </button>
+      <button onClick={() => act("end")}>{tr("End trip")}</button>
     </section>
   );
 }

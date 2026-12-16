@@ -3,7 +3,7 @@ name: RouteMitra checks
 on:
   pull_request:
   push:
-    branches: [main, develop]
+    branches: [main, develop, preview/capstone]
 
 permissions:
   contents: read
@@ -23,3 +23,49 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: Test mobile and desktop flows with disposable accounts
+        run: |
+          npx playwright install chromium
+          export CHROME=$(node -p "require('playwright').chromium.executablePath()")
+          DB=:memory: PROVIDER=fixture npm start &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
+          BASE_URL=http://127.0.0.1:3000 node tests/browser/account.mjs
+          BASE_URL=http://127.0.0.1:3000 npm run saved:test
+          npm run browser
+          DB=:memory: PORT=3001 PROVIDER=fixture npm start &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:3001/ >/dev/null && break; sleep 1; done
+          PORT=3001 node tests/browser/capstone.mjs
+      - name: Preview compressed schedules with account API unavailable
+        if: "!cancelled()"
+        run: |
+          export CHROME=$(node -p "require('playwright').chromium.executablePath()")
+          VITE_PLANNER=browser npm run build
+          npx vite preview --port 4182 &
+          sleep 3
+          BASE_URL=http://localhost:4182 node tests/browser/standalone.mjs
+          BASE_URL=http://localhost:4182 npm run otp:test
+      - name: Inspect current production journeys as a guest
+        if: always() && github.ref == 'refs/heads/preview/capstone'
+        run: |
+          export CHROME=$(node -p "require('playwright').chromium.executablePath()")
+          BASE_URL=https://routemitra-six.vercel.app npm run otp:test
+  worker:
+    name: Test Worker with local D1
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Apply migrations and exercise the local runtime
+        run: |
+          npx --yes wrangler@4.174.0 d1 migrations apply routemitra --local --config worker/wrangler.jsonc
+          printf 'PEPPER=%s\n' "$(openssl rand -hex 48)" > worker/.dev.vars
+          npx --yes wrangler@4.174.0 dev --local --config worker/wrangler.jsonc --port 8787 &
+          for i in {1..45}; do curl -s -o /dev/null http://127.0.0.1:8787/ && break; sleep 1; done
+          node tests/worker.mjs

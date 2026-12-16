@@ -1,0 +1,49 @@
+# RouteMitra for AEC17
+
+This account follows the feature brief supplied for the capstone. Check the activity headings against the printed book. No separate workbook or interview records were present in the checkout.
+
+## Activity 7 — Choosing the solution
+
+A student new to Bengaluru needs to decide when to leave, which bus or train to take, where to change and what the trip might cost. RouteMitra starts with MSRIT and lets a student compare options before leaving. The product is a responsive React and TypeScript web application. A guest can use a stop, a map pin or device location. A student account adds saved commutes, profiles, community contributions, expenses and private check-ins.
+
+The design keeps the fare and duration together, uses text with the reliability colours, offers English and Kannada, and puts reporting on the dashboard. The first campus is represented by its centre pin. No gate, platform, landmark or safe crossing is inferred from that pin.
+
+## Activity 8 — Building the prototype
+
+Vercel serves the Vite build and compressed GTFS from Reclaim India_GTFS, Vonter and India Metro. A browser worker loads stops first, then the network and selected geometry and fare files, with a bounded cache. GitHub Actions validates and repacks changed schedules daily. Cloudflare Workers handle same-origin account requests through a Vercel rewrite. D1 stores the records. Local Express and SQLite exercise the same account logic. The deployed planner does not require a student's computer or a local OpenTripPlanner server.
+
+The timetable search scans reachable route patterns in up to four boarding rounds. Each round retains the earliest arrival at a stop, or latest departure for an arrive-by search. It allows nearby transfers and checks operating calendars in IST, including adjacent days. It keeps up to two distinct line sequences per round within six hours. Cheapest and fastest are comparisons within those results. Missing fares are excluded from fare comparisons. A single card can carry several labels. Search also supports fewer transfers and less walking.
+
+Natural-language input uses English patterns for places, dates, times, prices and preferences. “Get me home after 5 PM” uses MSRIT and the saved home when available. “Tomorrow” without a time fills tomorrow at the current IST clock time for review. The student confirms the form, resolves place suggestions and supplies missing or ambiguous times. The language toggle changes the controls, leaving official names and student submissions intact.
+
+For a regular timetable trip, access walks use a distance factor of 1.3 and speed of 1.2 m/s. These straight links may cross barriers. Students can request mapped walking instructions in route details. Enabling Auto permits a direct route or replacing the first or last walk of an existing itinerary. The [OSRM route service](https://project-osrm.org/docs/v5.24.0/api/#route-service) supplies geometry and estimated travel time. The driving profile is a proxy for an auto, without pickup wait, live traffic, availability or operator pricing. A connection that misses the next scheduled leg is rejected. No street alternative is created if routing fails. This approach cannot discover every transit connection outside the planner's original access radius.
+
+## Activity 9 — How students use it
+
+Save a home, hostel or PG and campus on Dashboard. Student settings accept a display name, branch, year, optional graduation year, preferred modes, budget, first class on each weekday and extra travel time. The next class is calculated in Asia/Kolkata. An arrive-by search targets class time minus the buffer and selects the latest feasible start. The suggestion uses timetable estimates. Check current service before leaving.
+
+The report form accepts Arrived, Delayed, Crowded and Skipped stop. A selected bus supplies its number, destination, boarding stop and available GTFS identifiers. Editing the text drops the old trip reference. An unambiguous service lookup can recover route and stop identifiers. Manual unmatched reports retain text. Optional proximity confirmation compares the device fix with the boarding point locally. Only a flag is submitted, which is a self-report and cannot prove attendance. The server records the account and timestamp. A single conditional insert enforces a minute between reports and five minutes for the same service and type. Recent reports omit account IDs. The history window is 28 days.
+
+### How the bus estimates work
+
+- Timetable boarding times and the gap to another departure in the same pattern and calendar come from GTFS. Reclaim updates match the trip and service day, route and stop sequence when supplied. Fresh feed times are labelled separately. GPS markers require an actual matching fix. Feed data ages out after five minutes on refresh.
+- Only arrival reports form historical events. Group observations within two minutes and keep consecutive gaps up to 60 minutes. Prefer the same weekday and a two-hour window either side of the boarding hour in IST, then the time window across weekdays, then all usable gaps for the service. The sample needs six gaps, three distinct reporting accounts and a recent gap within one day.
+- Hold back the two newest gaps. The mean of the earlier gaps predicts a typical interval. Half that mean estimates a typical wait for a randomly arriving rider. Mean absolute error (MAE) averages the two absolute differences between held-out gaps and that earlier mean. It measures gap error, not passenger ETA accuracy. The score is 100 divided by one plus MAE divided by the training mean. Higher confidence also requires 12 gaps, a score of at least 80 and recent evidence within an hour. These are heuristics, not calibrated probabilities.
+- For delays, take each account's latest duration within 30 minutes. At least two independent accounts are needed to show the median. The reports apply to a service and stop, so the interface keeps them separate from the operator prediction. For a near-term departure, a corroborated delay exceeding the next transfer margin after walking caps the ride at 49. The route uses its lowest supported ride score. Green starts at 80, amber at 50, red is below 50. Grey means insufficient evidence on at least one ride. A metro leg without comparable evidence makes the overall route grey.
+- The model is statistical. No production accuracy claim is possible from the available development data. Sparse services show the schedule or an explicit lack of evidence. Review the last update before acting on an observation.
+
+### Advice, costs and check-ins
+
+Tips match the selected bus route or stop identifier where available, or a matching topic such as line, stop or campus. Free text supports metro stations, gates and transfer points. Relevance adds 100 points for a route match or 20 for a general campus topic, plus votes, minus age in days. Readers can search and sort. Owners edit or delete their own tips. Readers can flag posts and moderators can hide or restore them. Profiles are private by default. A published year of two or higher is self-declared. A separate moderator must privately verify eligibility and approve the account. Approval describes the author only. A saved address is never part of a tip profile.
+
+Expenses are stored as integer paise. The chart covers Monday through Sunday and shows the previous week when logged. Monthly totals, mode totals and history use actual records. The current budget warns at 80% and at the limit. Trip completion opens a fare suggestion. The student can edit, confirm or skip. A unique account and journey pair prevents repeat inserts. For a comparison, multiply the average single-mode expense by planned days and rides per day. Subtract an eligible monthly bus pass price or the discounted metro rate times the same ride count. Students must check product prices and eligibility. No unlimited metro benefit is assumed.
+
+The device stores the selected itinerary, step and alerts for the signed-in trip. Manual advancement works without GPS. With consent, the Trip view rejects fixes older than 30 seconds or less accurate than 80 m. It uses great-circle distance plus reported uncertainty to alert once per step within 350 m. A configurable evening reminder also covers the early hours before 05:00 IST. Check last departures and walking segments. A random two-hour URL reveals status, last update and available ETA. GPS publication needs a separate opt-in. Only the latest point is stored. It is marked stale after 90 seconds. Sharing can stop independently, and link expiry, revocation or completion prevents continued access. Anyone holding the link can read it. Browser suspension can stop updates. RouteMitra cannot provide emergency assistance.
+
+## Activity 10 — Testing and next steps
+
+Automated tests cover the planner, accounts, migrations, contribution rules, statistical thresholds, recommendation arithmetic, sharing and UI rendering. Playwright scripts use Chromium at phone and desktop widths. The account flows use disposable fixture data. Separate tests load real timetable files and exercise guest routes without the account API. See the [matrix](capstone-feature-matrix.md) for coverage and remaining gaps.
+
+For a classroom demonstration, plan from Indiranagar to MSRIT, inspect a transfer, switch language, save the commute, report a bus, start a trip, deny GPS and advance manually. Reload, check that the same step appears, create and revoke a private link, then confirm or skip the expense. Use an isolated test environment for demonstration reports.
+
+No stakeholder interviews, participant counts, usability ratings or real-world accuracy measurements are asserted. A future usability study could ask consenting students to find the boarding stop, explain the grey reliability state and stop sharing a link. Record observed outcomes only after that study.

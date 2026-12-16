@@ -1,3 +1,4 @@
+import { tr } from "./language.tsx";
 import { useEffect, useState } from "react";
 
 // The local Express server can start serving a new dist while a demo tab stays open.
@@ -34,9 +35,9 @@ export function BuildNotice() {
   }, []);
   return changed ? (
     <div className="build-notice" role="status">
-      New version available. Refreshing clears the current search.
+      {tr("New version available. Refreshing clears the current search.")}
       <button className="primary" onClick={() => location.reload()}>
-        Refresh
+        {tr("Refresh")}
       </button>
     </div>
   ) : null;

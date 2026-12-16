@@ -1,3 +1,4 @@
+import { tr } from "./language.tsx";
 import {
   keyOf,
   arrivalText,
@@ -17,10 +18,11 @@ import {
   Clock3,
 } from "lucide-react";
 import { duration, ist, type Route, type Leg } from "../shared/core.ts";
+import { ReportSummary } from "./Commute.tsx";
 import { time } from "./ui.tsx";
 
 const minutes = (ms: number) =>
-  ms > 0 && ms < 30000 ? "<1 min" : Math.round(ms / 60000) + " min";
+  ms > 0 && ms < 30000 ? tr("<1 min") : Math.round(ms / 60000) + tr(" min");
 const icon = (mode: string) =>
   mode === "Walk"
     ? Footprints
@@ -79,14 +81,16 @@ function Timeline({
   return (
     <>
       <div className="spread journey-tools">
-        <small>{ist(route.start).slice(0, 10)} · IST</small>
+        <small>
+          {ist(route.start).slice(0, 10)} {tr("· IST")}
+        </small>
         <button
           onClick={() =>
             document.querySelector("aside")?.scrollIntoView({ block: "center" })
           }
         >
           <MapIcon />
-          View map
+          {tr("View map")}
         </button>
       </div>
       <ol className="timeline">
@@ -94,7 +98,9 @@ function Timeline({
           <time>{clock(route.start)}</time>
           <i />
           <div>
-            <b>Start at {from}</b>
+            <b>
+              {tr("Start at")} {from}
+            </b>
           </div>
         </li>
         {steps.map((l, i) => {
@@ -106,7 +112,7 @@ function Timeline({
           const target = steps[i + 1]?.from || to;
           const report = l.community;
           const live = arrivals?.[keyOf(l)];
-          const service = l.mode === "Bus" ? "bus " + l.line : l.line;
+          const service = l.mode === "Bus" ? tr("bus ") + l.line : l.line;
           return (
             <li
               key={i}
@@ -116,8 +122,8 @@ function Timeline({
               {wait > 30000 && (
                 <div className="waiting">
                   <Clock3 />
-                  Wait {minutes(wait)}
-                  {l.from && ride ? " at " + l.from : ""}
+                  {tr("Wait")} {minutes(wait)}
+                  {l.from && ride ? tr(" at ") + l.from : ""}
                 </div>
               )}
               <time>{clock(l.start)}</time>
@@ -128,45 +134,59 @@ function Timeline({
                 <b>
                   {ride ? (
                     <>
-                      {transfer ? "Change to " : "Board "}
+                      {transfer ? tr("Change to ") : tr("Board ")}
                       {service}
-                      {l.from ? " at " + l.from : ""}
+                      {l.from ? tr(" at ") + l.from : ""}
                     </>
                   ) : l.mode === "Walk" ? (
-                    "Walk to " + target
+                    tr("Walk to ") + target
                   ) : (
-                    "Take an auto to " + target
+                    tr("Take an auto to ") + target
                   )}
                 </b>
                 {l.alerts?.map((alert, i) => (
                   <p key={i}>
-                    <strong>Reclaim service notice</strong> · {alert}
+                    <strong>{tr("Reclaim service notice")}</strong> ·{" "}
+                    {tr(alert)}
                   </p>
                 ))}
                 {live?.at && (live.board || live.exit || live.warning) && (
                   <p className="prediction">
-                    {live.warning ||
-                      (live.extra ? "Additional bus · " : "") +
-                        "Reclaim prediction" +
-                        (live.board ? " · Board " + busClock(live.board) : "") +
+                    {(live.warning && tr(live.warning)) ||
+                      (live.extra ? tr("Additional bus · ") : "") +
+                        tr("Reclaim prediction") +
+                        (live.board
+                          ? tr(" · Board ") + busClock(live.board)
+                          : "") +
                         (live.exit
-                          ? " · Get off " + busClock(live.exit)
+                          ? tr(" · Get off ") + busClock(live.exit)
                           : "")}{" "}
-                    · Updated {busClock(live.at)}
+                    {tr("· Updated")} {busClock(live.at)}
                   </p>
                 )}
-                {l.head && <p>Toward {l.head}</p>}
+                {l.mode === "Walk" &&
+                  (!l.directions?.length ||
+                    l.directions[0].startsWith("Distance estimate")) && (
+                    <p>{tr("Estimated walk · verify crossings and access.")}</p>
+                  )}
+                {l.head && (
+                  <p>
+                    {tr("Toward")} {l.head}
+                  </p>
+                )}
                 <p>
                   {minutes(l.end - l.start)}
                   {l.meters > 0 ? " · " + l.meters + " m" : ""}
                   {l.trip &&
-                    (l.realtime ? " · Reclaim prediction" : " · Scheduled")}
+                    (l.realtime
+                      ? tr(" · Reclaim prediction")
+                      : tr(" · Scheduled"))}
                 </p>
                 {l.mode === "Metro" && (
                   <p>
                     {l.platform
-                      ? "Platform " + l.platform
-                      : "Platform unavailable · check station signs"}
+                      ? tr("Platform ") + l.platform
+                      : tr("Platform unavailable · check station signs")}
                   </p>
                 )}
                 {!!l.directions?.length && (
@@ -174,11 +194,16 @@ function Timeline({
                     <summary>
                       <ChevronRight />
                       {l.mode === "Walk"
-                        ? "Walking directions"
-                        : "Driving directions"}
+                        ? tr("Walking directions")
+                        : tr("Driving directions")}
                     </summary>
                     {l.directions.map((s, j) => (
-                      <p key={j}>{s}</p>
+                      <p key={j}>
+                        {s
+                          .split(" · ")
+                          .map((part, k) => (k < 2 ? tr(part) : part))
+                          .join(" · ")}
+                      </p>
                     ))}
                   </details>
                 )}
@@ -186,8 +211,10 @@ function Timeline({
                   <>
                     <p className="alight">
                       <b>
-                        {clock(l.end)} · Get off
-                        {l.to ? " at " + l.to : " at the end of this ride"}
+                        {clock(l.end)} {tr("· Get off")}
+                        {l.to
+                          ? tr(" at ") + l.to
+                          : tr(" at the end of this ride")}
                       </b>
                     </p>
                     {l.agency && (
@@ -201,20 +228,15 @@ function Timeline({
                         </a>
                       </small>
                     )}
-                    {l.mode === "Bus" && report?.latest && (
-                      <p>
-                        Community · {time(report.latest)} ·{" "}
-                        {minutes(Date.now() - report.latest)} ago ·{" "}
-                        {report.count} events
-                        {Date.now() - report.latest > 3600000 ? " · stale" : ""}
-                        {report.wait != null
-                          ? " · typical wait " +
-                            report.wait +
-                            " min · test error " +
-                            report.mae +
-                            " min"
-                          : " · insufficient evidence"}
-                      </p>
+                    {l.mode === "Bus" && (
+                      <>
+                        {l.headway && (
+                          <p>
+                            {tr("Scheduled gap ·")} {l.headway} {tr("min")}
+                          </p>
+                        )}
+                        <ReportSummary data={report} />
+                      </>
                     )}
                   </>
                 )}
@@ -228,18 +250,21 @@ function Timeline({
             <MapPin />
           </i>
           <div>
-            <b>Arrive at {to}</b>
+            <b>
+              {tr("Arrive at")} {to}
+            </b>
           </div>
         </li>
       </ol>
       <p className="journey-source">
-        {route.source} · {time(route.at)}
-        {route.fare != null ? " · Whole-trip fare estimate" : ""}
+        {tr(route.source)} · {time(route.at)}
+        {route.fare != null ? tr(" · Whole-trip fare estimate") : ""}
       </p>
       {google && (
         <p>
-          Walking directions may omit sidewalks or pedestrian paths. Check
-          conditions before crossing.
+          {tr(
+            "Walking directions may omit sidewalks or pedestrian paths. Check conditions before crossing.",
+          )}
         </p>
       )}
     </>
@@ -289,15 +314,37 @@ export function JourneyOptions({
                   );
               }}
             >
-              {labels && options.length > 1 && <small>{labels}</small>}
+              {labels && (
+                <small>{labels.split(" · ").map(tr).join(" · ")}</small>
+              )}
               <span className="summary-title">
                 <strong>{minutes(duration(r))}</strong>
                 <b>
                   {r.fare == null
-                    ? "Fare unavailable"
+                    ? tr("Fare unavailable")
                     : "₹" + Number(r.fare.toFixed(2))}
                 </b>
                 <ChevronDown />
+              </span>
+              <span
+                className="rating"
+                data-grade={
+                  r.score == null
+                    ? "unknown"
+                    : r.score >= 80
+                      ? "high"
+                      : r.score >= 50
+                        ? "medium"
+                        : "low"
+                }
+              >
+                {r.score == null
+                  ? tr("Reliability unknown")
+                  : r.score >= 80
+                    ? tr("High regularity")
+                    : r.score >= 50
+                      ? tr("Moderate regularity")
+                      : tr("Low reliability")}
               </span>
               <span className="chain">
                 {segments(r.legs).map((l, j) => {
@@ -305,11 +352,11 @@ export function JourneyOptions({
                   return (
                     <span key={j}>
                       {j > 0 && <ChevronRight className="separator" />}
-                      <Icon aria-label={l.mode} color={routeColor(l)} />
+                      <Icon aria-label={tr(l.mode)} color={routeColor(l)} />
                       {l.mode === "Walk"
                         ? l.meters + " m"
                         : l.mode === "Auto"
-                          ? "Auto"
+                          ? tr("Auto")
                           : l.line}
                     </span>
                   );
@@ -326,12 +373,13 @@ export function JourneyOptions({
                         live?.board || live?.warning ? "prediction" : ""
                       }
                     >
-                      {arrivalText(leg, live)}
+                      {arrivalText(leg, live, Date.now(), tr)}
                     </span>
                     {live?.board && (
                       <small>
-                        {live.extra ? leg.line + " · " : ""}Scheduled{" "}
-                        {busClock(leg.start)} · Updated {busClock(live.at!)}
+                        {live.extra ? leg.line + " · " : ""}
+                        {tr("Scheduled")} {busClock(leg.start)}{" "}
+                        {tr("· Updated")} {busClock(live.at!)}
                       </small>
                     )}
                   </span>
@@ -344,15 +392,30 @@ export function JourneyOptions({
                   : ""}{" "}
                 ·{" "}
                 {r.changes === 0
-                  ? "No transfers"
-                  : r.changes + " transfer" + (r.changes === 1 ? "" : "s")}{" "}
-                · {r.walk} m walk
+                  ? tr("No transfers")
+                  : r.changes +
+                    " " +
+                    tr(r.changes === 1 ? "transfer" : "transfers")}{" "}
+                · {r.walk} {tr("m walk")}
                 {r.score != null ? " · " + r.score + "/100" : ""}
               </span>
             </button>
             <div id={id + i} hidden={!expanded}>
               {expanded && (
                 <article className="journey-body">
+                  {labels && (
+                    <p>
+                      {labels.includes("Fastest") && (
+                        <>{tr("Shortest total time including waits.")} </>
+                      )}
+                      {labels.includes("Cheapest") && (
+                        <>{tr("Lowest known fare.")} </>
+                      )}
+                      {labels.includes("Most Reliable") && (
+                        <>{tr("Highest minimum ride score.")} </>
+                      )}
+                    </p>
+                  )}
                   <Timeline
                     arrivals={arrivals}
                     route={r}
