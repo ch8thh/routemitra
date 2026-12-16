@@ -129,6 +129,9 @@ function Timeline({
                     "Take an auto to " + target
                   )}
                 </b>
+                {l.alerts?.map((alert, i) => (
+                  <p key={i}><strong>Reclaim service notice</strong> · {alert}</p>
+                ))}
                 {l.head && <p>Toward {l.head}</p>}
                 <p>
                   {minutes(l.end - l.start)}

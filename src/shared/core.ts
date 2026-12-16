@@ -18,6 +18,7 @@ export type Leg = {
   color?: string;
   platform?: string;
   realtime?: boolean;
+  alerts?: string[];
   meters: number;
   community?: ReturnType<typeof evidence>;
   agency?: string;

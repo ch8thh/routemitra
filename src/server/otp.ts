@@ -100,7 +100,7 @@ export async function address(q: string) {
 const query = `query Trip($from:InputCoordinates!,$to:InputCoordinates!,$date:String!,$time:String!,$arrival:Boolean!,$modes:[TransportMode]){
 plan(from:$from,to:$to,date:$date,time:$time,arriveBy:$arrival,numItineraries:5,transportModes:$modes){
 itineraries { legs {
-mode startTime endTime distance headsign realTime serviceDate
+mode startTime endTime distance headsign realTime serviceDate alerts{alertHeaderText}
 agency{name} route{gtfsId shortName longName color} trip{gtfsId}
 from{name lat lon stop{gtfsId platformCode}} to{name lat lon stop{gtfsId}}
 legGeometry{points} steps{relativeDirection streetName distance}
@@ -173,6 +173,7 @@ export function convert(l: any): Leg {
     trip: l.trip?.gtfsId,
     serviceDate: l.serviceDate,
     realtime: !!l.realTime,
+    alerts: l.alerts?.slice(0, 5).map((a: {alertHeaderText: string}) => a.alertHeaderText?.slice(0, 400)).filter(Boolean),
     boarding: [l.from.lat, l.from.lon],
     alighting: [l.to.lat, l.to.lon],
     directions: l.steps?.map(
@@ -280,6 +281,7 @@ export async function otpPlan(
 
 type Fix = { p: Point; at: number; trip: string; date: string };
 let fixes: Fix[] = [],
+  failures = 0,
   retry = 0;
 export async function positions(ids: string[]) {
   if (!ids.length) return [];
@@ -290,10 +292,20 @@ export async function positions(ids: string[]) {
         "https://maps.reclaim.city/bengaluru/rt/vehicle_positions.pb",
         { signal: AbortSignal.timeout(10000) },
       );
-      if (!res.ok) throw Error();
+      if (!res.ok) {
+        const after = res.headers.get("retry-after");
+        if (after) {
+          const until = /^\d+$/.test(after) ? Date.now() + Number(after) * 1000 : Date.parse(after);
+          if (Number.isFinite(until)) retry = Math.max(retry, until);
+        }
+        throw Error();
+      }
       const feed = decodeVehicles(new Uint8Array(await res.arrayBuffer()));
+      failures = 0;
       fixes = feed.flatMap(({ vehicle: v }) =>
-        v?.trip?.tripId && v.position && v.timestamp
+        v?.trip?.tripId && v.position && v.timestamp &&
+          v.position.latitude > 12.5 && v.position.latitude < 13.6 &&
+          v.position.longitude > 77 && v.position.longitude < 78.2
           ? [
               {
                 p: [v.position.latitude, v.position.longitude] as Point,
@@ -305,7 +317,8 @@ export async function positions(ids: string[]) {
           : [],
       );
     } catch {
-      retry = Date.now() + 60000;
+      failures = Math.min(4, failures + 1);
+      retry = Math.max(retry, Date.now() + 90000 * 2 ** failures);
     }
   }
   return fixes.filter(
