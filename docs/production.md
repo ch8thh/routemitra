@@ -14,7 +14,7 @@ flowchart LR
   Vercel -->|HTTPS rewrite| Worker[Cloudflare Worker]
   Worker --> D1[(D1)]
   Worker --> Nominatim
-  Worker --> GPS[Reclaim vehicle positions]
+  Browser --> GPS[Reclaim trip updates and vehicle positions]
 ```
 
 ## Journeys
@@ -27,7 +27,9 @@ A RAPTOR-style algorithm scans reachable route patterns in up to four rounds. Ea
 
 Access and egress use a 1,250 m radius. Transfer links cover 350 m. Straight-line distances are multiplied by 1.3 and divided by 1.2 m/s, with a transfer buffer and GTFS minimums. Walk-only candidates are limited to 2 km estimated. These lines cannot verify roads, gates or pedestrian crossings. Check access before travel. Transit paths use clipped shapes or stop connections. Fares use unambiguous INR matches and through metro zones. Missing prices remain unavailable. Platform numbers require source data. Frequency-based departures are estimates.
 
-Reclaim vehicle positions are checked against selected BMTC trip IDs and service dates. Fixes must be less than five minutes old. The Worker requests a shared edge cache, backs off on errors and honors Retry-After. A marker is never inferred from a timetable. The browser planner consumes static times. OTP remains the optional mode for realtime timetable adjustments, alerts, street directions and auto connections. No guaranteed upstream quota or service availability. See [source attribution and usage policies](open-data.md).
+[reclaim.city](https://maps.reclaim.city/bengaluru/) provides [trip updates](https://maps.reclaim.city/bengaluru/rt/trip_updates.json) and [vehicle positions](https://maps.reclaim.city/bengaluru/rt/vehicle_positions.json). For visible searches within 90 minutes of boarding, a browser worker requests both public, compressed city feeds without sending search coordinates or account cookies. The public endpoints see the browser IP. One snapshot serves all alternatives. Refreshes are spaced at least 45 seconds apart, pause in hidden tabs and back off after failures. Repeated checks use mobile data. No paid provider, server process on a personal device or additional Worker binding is needed.
+
+The packer retains source trip, route, stop and sequence identifiers. Match by trip and IST service date, checking route and stop sequence where supplied. Additional services are labelled separately and require the same route and both stops in order, with boarding within 15 minutes of the scheduled ride. Discard feed snapshots and individual reports aged five minutes or more on refresh. Show GPS timestamps only for actual fixes. Scheduled times remain visible during outages. Predictions supplement the timetable. They do not recalculate transfers, fares or rankings. Check transfer feasibility if the bus is delayed. OTP remains the optional mode for realtime timetable adjustments, alerts, street directions and auto connections. No guaranteed upstream quota or service availability. See [source attribution and usage policies](open-data.md).
 
 ## Development and deployment
 

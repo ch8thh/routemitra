@@ -2,7 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { setTimeout as pause } from "node:timers/promises";
-import { campuses, compare, evidence, parse, duration } from "../src/shared/core.ts";
+import {
+  campuses,
+  compare,
+  evidence,
+  parse,
+  duration,
+} from "../src/shared/core.ts";
 import { plan, search, normalize } from "../src/server/provider.ts";
 test("IST intent and comparison including unknown fares", async () => {
   const q = parse("Get me to MSRIT before 9 am for under ₹50");
@@ -189,4 +195,86 @@ test("VehiclePositions decodes a vehicle and ignores unneeded fields", () => {
   assert.equal(entry.vehicle?.trip?.tripId, "X");
   assert.equal(entry.vehicle?.trip?.startDate, "123");
   assert.equal(entry.vehicle?.timestamp, 1);
+});
+
+import {
+  matchArrivals,
+  arrivalText,
+  keyOf,
+  type Feed,
+} from "../src/shared/arrivals.ts";
+import type { Leg } from "../src/shared/core.ts";
+test("Reclaim arrival and vehicle matching, midnight, stale feeds and partial outages", () => {
+  const now = Date.parse("2026-12-16T23:58:00+05:30");
+  const timestamp = String(now / 1000);
+  const leg: Leg = {
+    mode: "Bus",
+    line: "test",
+    from: "A",
+    to: "B",
+    head: "B",
+    meters: 1000,
+    path: [],
+    start: now + 360000,
+    end: now + 720000,
+    trip: "BMTC:t",
+    serviceDate: "20261216",
+    tracking: { route: "r", from: "a", to: "b", board: 1, exit: 2 },
+  };
+  const trip = {
+    tripId: "t",
+    routeId: "r",
+    startDate: "20261216",
+    scheduleRelationship: "SCHEDULED",
+  };
+  const rows = [
+    { stopId: "a", stopSequence: 1, arrival: { time: now / 1000 + 180 } },
+    { stopId: "b", stopSequence: 2, arrival: { time: now / 1000 + 540 } },
+  ];
+  const times: Feed = {
+    header: { timestamp },
+    entity: [{ tripUpdate: { timestamp, trip, stopTimeUpdate: rows } }],
+  };
+  const gps: Feed = {
+    header: { timestamp },
+    entity: [
+      {
+        vehicle: {
+          timestamp,
+          trip,
+          position: { latitude: 13, longitude: 77.55 },
+        },
+      },
+    ],
+  };
+  const match = () => matchArrivals([leg], times, gps, now)[keyOf(leg)];
+  assert.equal(match().board, now + 180000);
+  assert.equal(match().exit, now + 540000);
+  assert.deepEqual(match().gps, [13, 77.55]);
+  assert.match(arrivalText(leg, match(), now), /00:01 tomorrow \(in 3 min\)/);
+  assert.deepEqual(
+    matchArrivals([leg], times, gps, now + 300000)[keyOf(leg)],
+    {},
+  );
+  assert.equal(
+    matchArrivals([leg], undefined, gps, now)[keyOf(leg)].board,
+    undefined,
+  );
+  assert.equal(
+    matchArrivals([leg], times, undefined, now)[keyOf(leg)].board,
+    now + 180000,
+  );
+  trip.startDate = "20261215";
+  assert.deepEqual(match(), {});
+  trip.startDate = "20261216";
+  rows[0].stopSequence = 7;
+  assert.equal(match().board, undefined);
+  trip.scheduleRelationship = "CANCELED";
+  assert.equal(match().warning, "Trip cancelled");
+  assert.equal(match().gps, undefined);
+  trip.tripId = "extra";
+  trip.scheduleRelationship = "NEW";
+  assert.equal(match().extra, true);
+  rows.reverse();
+  assert.deepEqual(match(), {});
 });

@@ -1,3 +1,4 @@
+import { useBuses } from "./useBuses.ts";
 import { SignIn } from "./SignIn.tsx";
 import { BuildNotice } from "./BuildNotice.tsx";
 import { JourneyOptions } from "./Journey.tsx";
@@ -317,6 +318,7 @@ function App() {
     go("Plan");
     await run(x, y, true);
   }
+  const arrivals = useBuses(routes, active);
   if (limited && (!config || tab === "Plan")) return <Saved retry={check} />;
   if (!config) return <p role="alert">{msg || "Opening RouteMitra…"}</p>;
   const { user, mod } = config;
@@ -621,7 +623,12 @@ function App() {
                   {config.otp && (
                     <p>
                       Reclaim schedules and fare estimates may differ from
-                      actual service. Only recent GPS matches are shown.
+                      actual service. Journey totals use the timetable. Bus
+                      predictions and GPS from{" "}
+                      <a href="https://maps.reclaim.city/bengaluru/">
+                        reclaim.city
+                      </a>{" "}
+                      appear when available.
                     </p>
                   )}
                   <h2>{ranked.length} options returned</h2>
@@ -642,6 +649,7 @@ function App() {
                       v.legs.some((l) => l.mode === "Auto"),
                     ) && <p>Auto connection unavailable</p>}
                   <JourneyOptions
+                    arrivals={arrivals}
                     options={ranked}
                     selected={selected}
                     open={detail}
@@ -715,7 +723,7 @@ function App() {
               <h1>Privacy</h1>
               <p>
                 {browserPlanner
-                  ? "Schedule searches run on this device."
+                  ? "Schedule searches run on this device. For nearby departures your browser requests public feeds from reclaim.city without sending your itinerary."
                   : "Search and trip coordinates go to our server and in Google mode to Google."}{" "}
                 Address searches in open mode go to Nominatim. Open and demo
                 tiles reveal the map area to OpenStreetMap. We store account
@@ -823,6 +831,7 @@ function App() {
           a={tab === "Trip" && me.trip ? tripPlaces[0] : a?.p ? a : undefined}
           b={tab === "Trip" && me.trip ? tripPlaces[1] : b?.p ? b : undefined}
           r={tab === "Trip" && me.trip ? active : mapped}
+          arrivals={arrivals}
           config={config}
           picking={pin}
           pick={(p) => {
