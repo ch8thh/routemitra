@@ -2,8 +2,8 @@ name: Production planner
 on:
   workflow_dispatch:
   push:
-    branches: [develop]
-    paths: [tests/browser/production.mjs]
+    branches: [main, develop]
+    paths: [tests/browser/production.mjs, .github/workflows/production.yml]
   schedule:
     - cron: '42 3 * * *'
 permissions:

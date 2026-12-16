@@ -3,7 +3,7 @@ name: RouteMitra checks
 on:
   pull_request:
   push:
-    branches: [main, develop, preview/capstone]
+    branches: [main, develop]
 
 permissions:
   contents: read
@@ -44,11 +44,6 @@ jobs:
           sleep 3
           BASE_URL=http://localhost:4182 node tests/browser/standalone.mjs
           BASE_URL=http://localhost:4182 npm run otp:test
-      - name: Inspect current production journeys as a guest
-        if: always() && github.ref == 'refs/heads/preview/capstone'
-        run: |
-          export CHROME=$(node -p "require('playwright').chromium.executablePath()")
-          BASE_URL=https://routemitra-six.vercel.app npm run otp:test
   worker:
     name: Test Worker with local D1
     runs-on: ubuntu-latest

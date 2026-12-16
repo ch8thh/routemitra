@@ -1,7 +1,7 @@
 {
   "name": "routemitra",
   "version": "1.0.0",
-  "description": "Bengaluru commute planner for BMTC, Namma Metro and walking routes",
+  "description": "Student commute planner for BMTC, Namma Metro, walking and auto-rickshaws in Bengaluru",
   "scripts": {
     "test": "node --test tests/test.ts tests/capstone.ts tests/render.mjs",
     "start": "node --env-file-if-exists=.env src/server/server.ts",
@@ -30,7 +30,7 @@
   "bugs": {
     "url": "https://github.com/ch8thh/routemitra/issues"
   },
-  "homepage": "https://github.com/ch8thh/routemitra#readme",
+  "homepage": "https://routemitra-six.vercel.app/",
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@googlemaps/polyline-codec": "^1.0.28",
