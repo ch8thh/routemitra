@@ -1,0 +1,29 @@
+name: RouteMitra API
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['worker/**','src/server/account.ts','src/shared/core.ts','package-lock.json']
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: vars.WORKER_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - run: npm ci
+      - run: npm run check
+      - name: Apply migrations and deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4.174.0 d1 migrations apply routemitra --remote --config worker/wrangler.jsonc
+          npx --yes wrangler@4.174.0 deploy --config worker/wrangler.jsonc

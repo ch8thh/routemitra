@@ -1,3 +1,5 @@
+> Optional OpenTripPlanner hosting. For the current browser planner see [production](production.md).
+
 # Remote planner
 
 ```mermaid
