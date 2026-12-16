@@ -209,9 +209,22 @@ function App() {
   async function refresh(init = false, supplied?: any) {
     const c = supplied ?? (await api("config"));
     if (!config && c.otp) U(allModes.filter((m) => m !== "Auto"));
-    C(c);
+    if (config?.user && c.user !== config.user) {
+      M({ expenses: [] });
+      G(undefined);
+      setTripPlaces([]);
+      Y(["", "", ""]);
+      setReportLeg(undefined);
+      A(undefined);
+      D(campuses[0]);
+      clear();
+      X(undefined);
+      setJourney(undefined);
+      T("Plan");
+    }
     if (c.user) {
       const m = await api("me");
+      C(c);
       M(m);
       if (!m.trip) G(undefined);
       if (init && m.profile) U(m.profile.modes);
@@ -231,7 +244,7 @@ function App() {
         K(m.pref.campus);
         if (m.pref.service) Y(JSON.parse(m.pref.service));
       }
-    }
+    } else C(c);
   }
   useEffect(() => {
     const error = (e: PromiseRejectionEvent) => {
@@ -975,7 +988,7 @@ function App() {
                 complete={(id: number) => {
                   X(active?.fare);
                   setJourney(id);
-                  go("Dashboard");
+                  T((current) => (current === "Trip" ? "Dashboard" : current));
                   setTimeout(
                     () => document.querySelector("#expenses")?.scrollIntoView(),
                     50,

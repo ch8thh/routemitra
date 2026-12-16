@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || "/usr/bin/chromium",
 });
-const url = "http://127.0.0.1:3000";
+const url = "http://127.0.0.1:" + (process.env.PORT || 3000);
 try {
   for (const width of [390, 1440]) {
     const page = await browser.newPage({
