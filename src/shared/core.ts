@@ -15,6 +15,13 @@ export type Leg = {
   directions?: string[];
   trip?: string;
   serviceDate?: string;
+  tracking?: {
+    route: string;
+    from: string;
+    to: string;
+    board: number;
+    exit: number;
+  };
   color?: string;
   platform?: string;
   realtime?: boolean;
