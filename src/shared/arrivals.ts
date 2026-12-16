@@ -164,30 +164,37 @@ export function matchArrivals(
   return results;
 }
 export const clock = (ms: number) => ist(ms).slice(11);
-export function arrivalText(l: Leg, info?: Arrival, now = Date.now()) {
-  if (info?.warning) return l.line + " · " + info.warning;
+export function arrivalText(
+  l: Leg,
+  info?: Arrival,
+  now = Date.now(),
+  tr = (v: string) => v,
+) {
+  if (info?.warning) return l.line + " · " + tr(info.warning);
   const scheduled = l.realtime ? "Predicted" : "Scheduled";
-  const prefix = info?.extra ? "Other " + l.line : l.line;
+  const prefix = info?.extra ? tr("Other ") + l.line : l.line;
   const t = info?.board ?? l.start;
   const delta = Math.ceil((t - now) / 60000);
   const until =
-    info?.board && delta > 0 && delta <= 90 ? " (in " + delta + " min)" : "";
+    info?.board && delta > 0 && delta <= 90
+      ? tr(" (in ") + delta + tr(" min)")
+      : "";
   const day = ist(t).slice(0, 10);
   const date =
     day === ist(now).slice(0, 10)
       ? ""
       : day === ist(now + 86400000).slice(0, 10)
-        ? " tomorrow"
-        : " on " + day;
+        ? tr(" tomorrow")
+        : tr(" on ") + day;
   return (
     prefix +
     " · " +
     (info?.board
-      ? "Expected " + clock(info.board)
-      : scheduled + " " + clock(l.start)) +
+      ? tr("Expected ") + clock(info.board)
+      : tr(scheduled) + " " + clock(l.start)) +
     date +
     until +
-    " at " +
+    tr(" at ") +
     l.from
   );
 }

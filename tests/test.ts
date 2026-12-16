@@ -75,24 +75,36 @@ test("held out intervals require independent evidence", () => {
   assert.equal(evidence(rows.map((r) => ({ ...r, user: 1 }))).score, undefined);
 });
 test("private data, voting, deduplication, share expiry and revocation", async (t) => {
-  const proc = spawn(process.execPath, ["src/server/server.ts"], {
-    env: { ...process.env, DB: ":memory:", PORT: "39473", PROVIDER: "fixture" },
-  });
-  t.after(() => {
-    proc.kill();
-  });
   const url = "http://127.0.0.1:39473/api/";
-  for (let i = 0; i < 60; i++) {
-    try {
-      await fetch(url);
-      break;
-    } catch {
-      await pause(50);
+  const local =
+    process.env.RM_IN_PROCESS === "1"
+      ? await (await import("./in-process.ts")).inProcess()
+      : undefined;
+  if (!local) {
+    const proc = spawn(process.execPath, ["src/server/server.ts"], {
+      env: {
+        ...process.env,
+        DB: ":memory:",
+        PORT: "39473",
+        PROVIDER: "fixture",
+      },
+    });
+    t.after(() => {
+      proc.kill();
+    });
+
+    for (let i = 0; i < 60; i++) {
+      try {
+        await fetch(url);
+        break;
+      } catch {
+        await pause(50);
+      }
     }
   }
   let cookie = "";
   async function post(path: string, b: unknown = {}, ok = true) {
-    const res = await fetch(url + path, {
+    const res = await (local ?? fetch)(url + path, {
       method: "POST",
       headers: { "Content-Type": "application/json", cookie },
       body: JSON.stringify(b),

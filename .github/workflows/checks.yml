@@ -3,7 +3,7 @@ name: RouteMitra checks
 on:
   pull_request:
   push:
-    branches: [main, develop]
+    branches: [main, develop, preview/capstone]
 
 permissions:
   contents: read
@@ -23,3 +23,25 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: Test mobile and desktop flows with disposable accounts
+        run: |
+          npx playwright install chromium
+          export CHROME=$(node -p "require('playwright').chromium.executablePath()")
+          DB=:memory: PROVIDER=fixture npm start &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
+          BASE_URL=http://127.0.0.1:3000 node tests/browser/account.mjs
+          npm run browser
+          node tests/browser/capstone.mjs
+      - name: Preview compressed schedules with account API unavailable
+        run: |
+          export CHROME=$(node -p "require('playwright').chromium.executablePath()")
+          VITE_PLANNER=browser npm run build
+          npx vite preview --port 4182 &
+          sleep 3
+          BASE_URL=http://localhost:4182 node tests/browser/standalone.mjs
+          BASE_URL=http://localhost:4182 npm run otp:test
+      - name: Inspect current production journeys as a guest
+        if: github.ref == 'refs/heads/preview/capstone'
+        run: |
+          export CHROME=$(node -p "require('playwright').chromium.executablePath()")
+          BASE_URL=https://routemitra-six.vercel.app npm run otp:test
