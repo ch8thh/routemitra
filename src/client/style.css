@@ -902,7 +902,7 @@ nav svg {
   .panel .flag {
     font-size: 12px;
   }
-  .panel .flag + p[role="status"] {
+  .panel :is(.flag, .full) + p[role="status"] {
     border-left: 3px solid #cb850e;
     padding-left: 10px;
     font-size: 13px;
@@ -1028,5 +1028,43 @@ nav svg {
   }
   aside {
     height: 124px;
+  }
+}
+.commute-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 12px 20px;
+}
+.commute-actions button:last-child {
+  color: #133eaf;
+  background: #edf3ff;
+}
+.remove-commute {
+  display: flex;
+  margin-top: 12px;
+  color: #ad2434;
+}
+@media (max-width: 920px) {
+  #root:has(> header),
+  nav {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  main.entry,
+  #root > section {
+    padding: max(20px, env(safe-area-inset-top))
+      max(18px, env(safe-area-inset-right))
+      max(24px, env(safe-area-inset-bottom))
+      max(18px, env(safe-area-inset-left));
+  }
+  .panel .primary {
+    min-height: 48px;
+  }
+  .panel .commute-actions button {
+    padding-inline: 8px;
+  }
+  .places:focus-within {
+    border-color: var(--blue);
   }
 }
