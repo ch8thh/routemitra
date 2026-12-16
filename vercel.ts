@@ -1,6 +1,6 @@
 import type { VercelConfig } from "@vercel/config/v1";
 
-// The persistent Express host owns the database and talks to OTP over loopback.
+// Public API requests stay same-origin. Browser routing needs no remote planner.
 const origin = process.env.ROUTEMITRA_API_ORIGIN;
 if (origin && !/^https:\/\/[a-z0-9.-]+\/?$/i.test(origin)) {
   throw new Error(

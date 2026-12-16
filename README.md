@@ -21,6 +21,7 @@ Open [localhost:3000](http://localhost:3000). Choose **Indiranagar Metro** as th
 
 | Mode | Availability |
 | --- | --- |
+| [Browser planner](docs/production.md) | Scheduled BMTC and Metro journeys with estimated walking links |
 | [OpenTripPlanner](docs/open-data.md) | Bengaluru routes from GTFS and OpenStreetMap, with BMTC updates when available |
 | [Saved journeys](docs/deployment.md) | Dated itineraries for seven route pairs when the planner is offline |
 | [Google Maps](docs/configuration.md#google-maps) | Optional routing and place search with restricted API keys |
@@ -32,6 +33,8 @@ Run `npm run check` to lint, type-check, test and build the application.
 
 ## Production
 
-[Deploy the full planner](docs/cloud.md) with Vercel, a Linux VM and GitHub Actions. Vercel alone serves saved journeys. The remote host runs OpenTripPlanner, the API, persistent SQLite storage and automated updates.
+[Open RouteMitra](https://routemitra-six.vercel.app/) · [Production architecture and deployment](docs/production.md)
+
+Vercel serves the app and compressed India_GTFS data. A Web Worker computes routes on the device. Cloudflare Workers and D1 handle accounts, saved commutes, community reports and trip sharing. GitHub Actions checks for updated feeds daily.
 
 Transit data from [Reclaim India_GTFS, Vonter and India Metro](https://github.com/reclaimchennai/India_GTFS), map and street data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).

@@ -12,3 +12,4 @@ coverage/
 graph.obj
 __pycache__/
 .wrangler/
+.dev.vars*

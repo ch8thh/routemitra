@@ -7,9 +7,23 @@ permissions:
   contents: read
 jobs:
   probe:
-    if: vars.PLANNER_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 6
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+          cache: npm
       - run: |
-          curl -fsS --max-time 25 --retry 2 -H 'Content-Type: application/json' -d '{"probe":true}' https://routemitra-six.vercel.app/api/config | jq -e '.ready and .otp'
+          url=https://routemitra-six.vercel.app
+          curl -fsS --max-time 25 --retry 2 -H 'Content-Type: application/json' -d '{"probe":true}' "$url/api/config" | jq -e '.ready and .browser'
+          curl -fsS --max-time 25 --retry 2 "$url/transit/manifest.json" | diff - public/transit/manifest.json
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: |
+          export CHROME=$(node -p "require('playwright').chromium.executablePath()")
+          BASE_URL=https://routemitra-six.vercel.app npm run otp:test
+          node tests/browser/standalone.mjs
