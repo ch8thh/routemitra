@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, develop]
-    paths: [tests/browser/production.mjs, .github/workflows/production.yml]
+    paths: [tests/browser/production.mjs, tests/browser/mobile.mjs, .github/workflows/production.yml]
   schedule:
     - cron: '42 3 * * *'
 permissions:
@@ -31,3 +31,10 @@ jobs:
           node tests/browser/production.mjs
           BASE_URL=https://routemitra-six.vercel.app npm run otp:test
           node tests/browser/standalone.mjs
+      - name: Verify mobile navigation on the deployed site
+        if: github.ref == 'refs/heads/main'
+        env:
+          BASE_URL: https://routemitra-six.vercel.app
+        run: |
+          export CHROME=$(node -p "require('playwright').chromium.executablePath()")
+          node tests/browser/mobile.mjs

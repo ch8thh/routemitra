@@ -86,7 +86,7 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
           {label}
           <input
             value={p?.name || ""}
-            placeholder={tr("Address, stop or station")}
+            placeholder={tr("Stop or address")}
             onChange={(e) => set({ name: e.target.value })}
           />
         </label>
