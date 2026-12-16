@@ -29,3 +29,9 @@ Open [localhost:3000](http://localhost:3000). Choose **Indiranagar Metro** as th
 Run `npm run check` to lint, type-check, test and build the application.
 
 [Configuration](docs/configuration.md) · [Deployment](docs/deployment.md) · [Contributing](CONTRIBUTING.md)
+
+## Production
+
+[Deploy the full planner](docs/cloud.md) with Vercel, a Linux VM and GitHub Actions. Vercel alone serves saved journeys. The remote host runs OpenTripPlanner, the API, persistent SQLite storage and automated updates.
+
+Transit data from [Reclaim India_GTFS, Vonter and India Metro](https://github.com/reclaimchennai/India_GTFS), map and street data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).

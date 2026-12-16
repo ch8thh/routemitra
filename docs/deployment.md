@@ -12,7 +12,7 @@ Refresh snapshots with the router running and the local fare index installed. Ru
 
 For local use, follow [the setup guide](open-data.md) and select PROVIDER=otp in the backend .env. Start the two services with `npm run otp` and `npm start` in separate terminals. On Linux with systemd with the default paths and ports, `npm run demo` can also launch both as user services. Stop services launched that way with `npm run demo:stop`. Existing manually launched sessions stay under terminal control.
 
-For the **same Vercel URL** to reach the laptop, configure a stable HTTPS reverse proxy or named tunnel to the Express server at http://127.0.0.1:3000. Only expose /api/* and keep OTP port 8080 private. Set NODE_ENV=production on the server and ensure your proxy enforces client rate limits. In Vercel set ROUTEMITRA_API_ORIGIN to your HTTPS origin without /api, for example https://api.example.org. Redeploy after setting or changing the origin. Use a trusted origin, since it will receive login and trip requests. Keep the tunnel running alongside the backend. A phone cannot access the laptop through localhost.
+For production use the [remote planner deployment](cloud.md). The Vercel project needs ROUTEMITRA_API_ORIGIN and a new production build after the remote API passes health checks.
 
 The planner checks the backend at page load, every 30 seconds while visible, on tab return and on reconnect. It uses saved journeys if the backend or OTP is unavailable. Check full planner retries immediately. A healthy planner returning no journeys keeps its actual result. Shared safety links always require the original backend.
 
