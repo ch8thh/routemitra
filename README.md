@@ -1,53 +1,48 @@
 # RouteMitra
 
-RouteMitra helps students in Bengaluru compare BMTC buses, Namma Metro, walks and optional auto-rickshaw connections by travel time, fare and transfers. The default destination is M. S. Ramaiah Institute of Technology (MSRIT).
+[Open RouteMitra](https://routemitra-six.vercel.app/) · [Deployment](docs/production.md) · [Contributing](CONTRIBUTING.md)
 
-Select a journey to highlight it on the map and see where to board, change services and get off. Sign in to save a commute, share campus tips, report arrivals, delays, crowding or skipped stops and track expenses.
+[![Checks](https://github.com/ch8thh/routemitra/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/ch8thh/routemitra/actions/workflows/checks.yml)
+[![Production planner](https://github.com/ch8thh/routemitra/actions/workflows/production.yml/badge.svg?branch=main)](https://github.com/ch8thh/routemitra/actions/workflows/production.yml)
 
-## Student features in this branch
+RouteMitra helps Bengaluru students compare BMTC, Namma Metro, walking and auto-rickshaw journeys in English and Kannada. The first supported campus is M. S. Ramaiah Institute of Technology (MSRIT).
 
-Choose English or ಕನ್ನಡ. Guests can search schedules, compare fares and times, and inspect the map. In **Modes & preferences**, enable Auto to request a driving-time estimate directly or replace an access walk. A confirmation explains which endpoints will go to the street router. Auto fares stay unknown.
+## Plan a commute
 
-Sign in and open **Dashboard** to save a private home or PG, MSRIT, a usual bus and an optional student profile. Add first classes by weekday, a departure buffer, an evening reminder and a monthly budget. Plan either commute with one tap. Report a bus from Dashboard, route details or Trip.
+Continue as a guest, choose a starting point and select **Find routes**. Compare duration, fare, transfers, walking distance and reliability. Select a route to see boarding points and transfers on the map.
 
-- Route labels compare returned journeys. Grey means there is too little evidence. Statistical waits and held-out gap errors are separate from scheduled times and Reclaim feed predictions.
-- Students can filter tips and sort them by relevance, recency or votes. Publishing profile details and requesting moderator review are independent choices.
-- Expenses use integer paise. Compare Monday–Sunday totals and monthly history, check budget progress and compare a monthly bus pass or per-ride metro card rate against recorded spending.
-- A signed-in trip can resume on this device. Advance manually or enable proximity alerts. Share a revocable two-hour link, optionally share GPS, then confirm the actual cost after finishing.
+Timetables, live feed updates and community estimates are labelled separately. Grey indicates insufficient reliability data. Optional street routing provides walking directions and estimated auto travel times. Auto fares and pickup times are unavailable.
 
-[Capstone implementation and limitations](docs/capstone-implementation.md) · [Feature and test matrix](docs/capstone-feature-matrix.md) · [Release procedure](docs/production.md#capstone-release)
+## Student accounts
+
+- Save a private home and campus, set class times and plan a departure with a travel buffer.
+- Report arrivals, delays, crowding and skipped stops. Find route-specific tips and moderator-verified senior profiles.
+- Resume a trip, enable proximity alerts or share a revocable two-hour link. Location sharing is optional.
+- Confirm trip costs, track weekly and monthly spending and compare pass or card prices against recorded fares.
 
 ## Run locally
 
-Install Node.js 26 and npm, then run these commands from the repository root.
+Use Node.js 26 and npm. To try the browser planner with Bengaluru timetables, run
 
 ```sh
 npm ci
-cp .env.example .env
-npm run build
-npm start
+VITE_PLANNER=browser npm run build
+npx vite preview --port 4182
 ```
 
-Open [localhost:3000](http://localhost:3000). Choose **Indiranagar Metro** as the origin and select **Find routes**. The default configuration uses simulated trips for testing.
+Open [localhost:4182](http://localhost:4182) as a guest. To test accounts with simulated journeys and local SQLite, run
 
-## Routing modes
+```sh
+npm run build
+PROVIDER=fixture npm start
+```
 
-| Mode | Availability |
-| --- | --- |
-| [Browser planner](docs/production.md) | Scheduled BMTC and Metro, estimated walks and opt-in OSRM street alternatives |
-| [OpenTripPlanner](docs/open-data.md) | Bengaluru routes from GTFS and OpenStreetMap, with BMTC updates when available |
-| [Saved journeys](docs/deployment.md) | Dated itineraries for seven route pairs when the planner is offline |
-| [Google Maps](docs/configuration.md#google-maps) | Optional routing and place search with restricted API keys |
-| Fixture | Local development with simulated stops, fares and schedules |
+Open [localhost:3000](http://localhost:3000). Run `npm run check` for linting, type checks, tests and the production build.
 
-Run `npm run check` to lint, type-check, test and build the application.
+## Architecture
 
-[Configuration](docs/configuration.md) · [Deployment](docs/deployment.md) · [Contributing](CONTRIBUTING.md)
+Vercel serves the React and TypeScript app. A Web Worker searches compressed GTFS schedules on the device. Cloudflare Workers and D1 handle accounts, community data, expenses and sharing. GitHub Actions checks for timetable updates daily.
 
-## Production
+[Configuration](docs/configuration.md) · [OpenTripPlanner](docs/open-data.md) · [AEC17 implementation](docs/capstone-implementation.md) · [Feature and test matrix](docs/capstone-feature-matrix.md)
 
-[Open RouteMitra](https://routemitra-six.vercel.app/) · [Production architecture and deployment](docs/production.md)
-
-Vercel serves the app and compressed India_GTFS data. A Web Worker computes routes on the device. Cloudflare Workers and D1 handle accounts, saved commutes, community reports and trip sharing. GitHub Actions checks for updated feeds daily.
-
-Transit data from [Reclaim India_GTFS, Vonter and India Metro](https://github.com/reclaimchennai/India_GTFS), map and street data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
+Transit data from [Reclaim India_GTFS, Vonter and India Metro](https://github.com/reclaimchennai/India_GTFS). Map and street data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Data licensed under [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).

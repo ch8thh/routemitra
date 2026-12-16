@@ -17,14 +17,16 @@ npm run browser
 npm run saved:test
 ```
 
-For routing changes, also run [the OpenTripPlanner checks](docs/open-data.md). Include the origin, destination, service date, time in IST and provider when reporting a journey issue. Use public landmarks instead of home addresses.
+For browser routing changes, test the [compressed schedules](docs/production.md#development-and-deployment). For OpenTripPlanner changes, run the [OTP checks](docs/open-data.md). Include the origin, destination, service date, time in IST and provider when reporting a journey issue. Use public landmarks instead of home addresses.
 
 ## Project layout
 
 - `src/client` contains the React planner, maps and trip views.
 - `src/server` handles accounts, provider requests and realtime data.
 - `src/shared` contains journey types, comparisons and the query parser.
-- `migrations` contains the SQLite schema.
+- `worker` serves the production API and contains D1 migrations.
+- `migrations` contains local SQLite migrations. Keep both schemas compatible.
+- `deploy` validates and packs GTFS data for the browser.
 - `scripts` prepares transit feeds and generates saved journeys.
 - `tests` covers routing, accounts, sharing and browser interactions.
 
