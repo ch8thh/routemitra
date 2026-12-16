@@ -54,6 +54,10 @@ try {
     await page.setViewportSize({ width, height });
     await fits();
     await page.screenshot({ path: "/tmp/mobile-" + width + ".png" });
+    if (width === 390 || width === 320) {
+      const frame = (await page.screenshot({type:"jpeg", quality:65})).toString("base64");
+      for(const chunk of frame.match(/.{1,6000}/g)) console.log("LAYOUT"+width+" "+chunk);
+    }
     const area = async () => {
       const b = await map.boundingBox();
       return b.width * b.height;
