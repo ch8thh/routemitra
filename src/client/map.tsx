@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, time } from "./ui.tsx";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { MapPin, Check } from "lucide-react";
+import { MapPin, Check, Maximize2, Minimize2 } from "lucide-react";
 import type { Point, Place, Route } from "../shared/core.ts";
 let sdk: Promise<void>;
 // Fixed crosshair and confirmation interaction adapted from kokonutd's Location Picker on 21st.
@@ -31,6 +31,27 @@ export function CityMap({
   const base = useRef<google.maps.Map | undefined>(undefined);
   const div = useRef<HTMLDivElement>(null),
     center = useRef<Point>([13, 77.59]);
+  const [expanded, expand] = useState(false);
+  useEffect(() => {
+    const el = div.current!;
+    const observer = new ResizeObserver(() => {
+      if (!el.clientWidth || !el.clientHeight) {
+        expand(false);
+        return;
+      }
+      const map = leaflet.current;
+      if (!map) return;
+      map.invalidateSize({ animate: false });
+      if (picking || !a || !b) return;
+      map.fitBounds([a.p, b.p, ...(r?.legs.flatMap((l) => l.path) ?? [])], {
+        padding: [44, 40],
+        maxZoom: 16,
+        animate: false,
+      });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [a, b, r, picking]);
   const [tracking, status] = useState("");
   const [error, set] = useState("");
   useEffect(() => {
@@ -352,7 +373,20 @@ export function CityMap({
     };
   }, [arrivals, r, a, b, config]);
   return (
-    <aside aria-label={tr("Bengaluru map")}>
+    <aside
+      aria-label={tr("Bengaluru map")}
+      data-expanded={expanded || !!picking}
+    >
+      {!picking && (
+        <button
+          className="map-size"
+          aria-expanded={expanded}
+          aria-label={tr(expanded ? "Reduce map" : "Expand map")}
+          onClick={() => expand(!expanded)}
+        >
+          {expanded ? <Minimize2 /> : <Maximize2 />}
+        </button>
+      )}
       <div ref={div} className="map" />
       {tracking &&
         !picking &&
