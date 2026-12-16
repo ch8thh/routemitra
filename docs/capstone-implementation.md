@@ -1,7 +1,5 @@
 # RouteMitra for AEC17
 
-This account follows the feature brief supplied for the capstone. Check the activity headings against the printed book. No separate workbook or interview records were present in the checkout.
-
 ## Activity 7 — Choosing the solution
 
 A student new to Bengaluru needs to decide when to leave, which bus or train to take, where to change and what the trip might cost. RouteMitra starts with MSRIT and lets a student compare options before leaving. The product is a responsive React and TypeScript web application. A guest can use a stop, a map pin or device location. A student account adds saved commutes, profiles, community contributions, expenses and private check-ins.
@@ -45,5 +43,4 @@ The device stores the selected itinerary, step and alerts for the signed-in trip
 Automated tests cover the planner, accounts, migrations, contribution rules, statistical thresholds, recommendation arithmetic, sharing and UI rendering. Playwright scripts use Chromium at phone and desktop widths. The account flows use disposable fixture data. Separate tests load real timetable files and exercise guest routes without the account API. See the [matrix](capstone-feature-matrix.md) for coverage and remaining gaps.
 
 For a classroom demonstration, plan from Indiranagar to MSRIT, inspect a transfer, switch language, save the commute, report a bus, start a trip, deny GPS and advance manually. Reload, check that the same step appears, create and revoke a private link, then confirm or skip the expense. Use an isolated test environment for demonstration reports.
-
-No stakeholder interviews, participant counts, usability ratings or real-world accuracy measurements are asserted. A future usability study could ask consenting students to find the boarding stop, explain the grey reliability state and stop sharing a link. Record observed outcomes only after that study.
+Automated checks do not measure student usability. A field study could assess whether students can find a boarding stop, explain the grey reliability indicator and stop location sharing.
