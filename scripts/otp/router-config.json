@@ -5,6 +5,12 @@
       "feedId": "BMTC",
       "frequency": "3m",
       "url": "https://maps.reclaim.city/bengaluru/rt/trip_updates.pb"
+    },
+    {
+      "type": "real-time-alerts",
+      "feedId": "BMRCL",
+      "frequency": "10m",
+      "url": "https://metro.reclaim.city/rt/bengaluru/service_alerts.pb"
     }
   ]
 }
