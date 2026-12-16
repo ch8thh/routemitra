@@ -1,0 +1,15 @@
+ALTER TABLE users ADD COLUMN profile TEXT;
+ALTER TABLE users ADD COLUMN verified INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE expenses ADD COLUMN journey INTEGER;
+CREATE UNIQUE INDEX trip_expense ON expenses(user,journey);
+ALTER TABLE tips ADD COLUMN context TEXT;
+ALTER TABLE trips ADD COLUMN eta INTEGER;
+ALTER TABLE trips ADD COLUMN gpsKey TEXT;
+ALTER TABLE arrivals ADD COLUMN kind TEXT NOT NULL DEFAULT 'Arrived';
+ALTER TABLE arrivals ADD COLUMN routeId TEXT;
+ALTER TABLE arrivals ADD COLUMN stopId TEXT;
+ALTER TABLE arrivals ADD COLUMN tripId TEXT;
+ALTER TABLE arrivals ADD COLUMN delay INTEGER;
+ALTER TABLE arrivals ADD COLUMN nearby INTEGER DEFAULT 0;
+CREATE INDEX arrival_expiry ON arrivals(at);
+CREATE INDEX rider_reports ON arrivals(user,at);

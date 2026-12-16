@@ -1,3 +1,4 @@
+import { tr, Language } from "./language.tsx";
 import { JourneyOptions } from "./Journey.tsx";
 import { useState } from "react";
 import { Route as Logo, ArrowUpDown, RefreshCw } from "lucide-react";
@@ -26,9 +27,10 @@ export function Saved({ retry }: { retry: () => Promise<void> }) {
   return (
     <>
       <header>
+        <Language />
         <strong>
           <Logo />
-          RouteMitra
+          {tr("RouteMitra")}
         </strong>
         <button
           disabled={busy}
@@ -42,20 +44,22 @@ export function Saved({ retry }: { retry: () => Promise<void> }) {
           }}
         >
           <RefreshCw />
-          {busy ? "Checking…" : "Check full planner"}
+          {busy ? tr("Checking…") : tr("Check full planner")}
         </button>
       </header>
       <main>
         <section className="panel">
-          <small className="flag">Saved schedules · {data.day} · IST</small>
-          <h1>Popular journeys</h1>
+          <small className="flag">
+            {tr("Saved schedules ·")} {data.day} {tr("· IST")}
+          </small>
+          <h1>{tr("Popular journeys")}</h1>
           <p>
-            Full planner unavailable. Browse saved routes and estimated fares.
-            Times are for the date shown. Live tracking and accounts require a
-            connection to RouteMitra.
+            {tr(
+              "Full planner unavailable. Browse saved routes and estimated fares. Times are for the date shown. Live tracking and accounts require a connection to RouteMitra.",
+            )}
           </p>
           <label>
-            Journey
+            {tr("Journey")}
             <select value={pair} onChange={(e) => choose(+e.target.value)}>
               {data.trips.map((t, i) => (
                 <option value={i} key={i}>
@@ -73,7 +77,7 @@ export function Saved({ retry }: { retry: () => Promise<void> }) {
               }
             >
               <ArrowUpDown />
-              Swap
+              {tr("Swap")}
             </button>
             <button
               onClick={() =>
@@ -82,7 +86,7 @@ export function Saved({ retry }: { retry: () => Promise<void> }) {
                   ?.scrollIntoView({ block: "center" })
               }
             >
-              View map
+              {tr("View map")}
             </button>
           </div>
           <JourneyOptions
@@ -98,17 +102,18 @@ export function Saved({ retry }: { retry: () => Promise<void> }) {
           />
           {options.length > 1 && (
             <p>
-              Compared within this saved journey. Unknown fares are excluded
-              from price comparisons.
+              {tr(
+                "Compared within this saved journey. Unknown fares are excluded from price comparisons.",
+              )}
             </p>
           )}
           <footer>
             <a href="https://github.com/reclaimchennai/India_GTFS">
-              Reclaim · Vonter · India Metro (ODbL)
+              {tr("Reclaim · Vonter · India Metro (ODbL)")}
             </a>{" "}
             ·{" "}
             <a href="https://www.openstreetmap.org/copyright">
-              © OpenStreetMap contributors
+              {tr("© OpenStreetMap contributors")}
             </a>
           </footer>
         </section>

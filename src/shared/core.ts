@@ -27,6 +27,7 @@ export type Leg = {
   realtime?: boolean;
   alerts?: string[];
   meters: number;
+  headway?: number;
   community?: ReturnType<typeof evidence>;
   agency?: string;
   url?: string;
@@ -91,11 +92,15 @@ export function compare(
   return list
     .sort(
       by((r) =>
-        order === "Less walking"
-          ? r.walk
-          : order === "Fewer transfers"
-            ? r.changes
-            : duration(r),
+        order === "Cheapest"
+          ? (r.fare ?? Infinity)
+          : order === "Most Reliable"
+            ? -(r.score ?? -1)
+            : order === "Less walking"
+              ? r.walk
+              : order === "Fewer transfers"
+                ? r.changes
+                : duration(r),
       ),
     )
     .map((r) => ({
@@ -125,6 +130,7 @@ export function parse(q: string) {
   const clock =
     t &&
     hour < 24 &&
+    +(t[3] || 0) < 60 &&
     (!t[4] || (hour >= 1 && hour <= 12)) &&
     (t[4] || hour > 12 || t[3])
       ? day +
@@ -134,53 +140,190 @@ export function parse(q: string) {
         ).padStart(2, "0") +
         ":" +
         (t[3] || "00")
-      : "";
+      : !t && /tomorrow|\d{4}-\d\d-/i.test(q)
+        ? day + "T" + ist().slice(11)
+        : "";
   return {
     from: q.match(/\bfrom (.+?)(?= to | before | by |$)/i)?.[1],
-    to: q.match(
-      /\bto (.+?)(?= (?:from|before|by|at|after|for|under|within|tomorrow|today|depart|leaving|via|with|\d{4}-)|$|[.?!])/i,
-    )?.[1],
-    when: t ? (/before|by/i.test(t[1]) ? "Arrive by" : "Depart at") : "Now",
+    to: /get (?:me )?home\b/i.test(q)
+      ? "home"
+      : q.match(
+          /\bto (.+?)(?= (?:cheaply|from|before|by|at|after|for|under|within|tomorrow|today|depart|leaving|via|with|\d{4}-)|$|[.?!])/i,
+        )?.[1],
+    when: t
+      ? /before|by/i.test(t[1])
+        ? "Arrive by"
+        : "Depart at"
+      : clock
+        ? "Depart at"
+        : "Now",
     clock,
     budget: money
       ? (+money[2] - (/under|below/i.test(money[1]) ? 0.01 : 0)).toFixed(2)
       : "",
-    order: /less walk/i.test(q)
-      ? "Less walking"
-      : /fewer transfer/i.test(q)
-        ? "Fewer transfers"
-        : "Quickest",
+    order: /cheap/i.test(q)
+      ? "Cheapest"
+      : /reliable/i.test(q)
+        ? "Most Reliable"
+        : /less walk/i.test(q)
+          ? "Less walking"
+          : /fewer transfer/i.test(q)
+            ? "Fewer transfers"
+            : "Quickest",
   };
 }
-export function evidence(
-  rows: { at: number; user: number }[],
-  now = Date.now(),
-) {
-  const events = rows
-    .filter((e) => now - e.at < 7 * 86400000)
-    .sort((a, b) => a.at - b.at)
-    .filter((e, i, a) => !i || e.at - a[i - 1].at > 120000);
+type Observation = {
+  user: number;
+  at: number;
+  kind?: string;
+  delay?: number;
+  nearby?: number;
+};
+const minute = 60000;
+export function evidence(rows: Observation[], now = Date.now()) {
+  const recent = rows
+    .filter((e) => e.at <= now && now - e.at < 28 * 86400000)
+    .sort((a, b) => b.at - a.at);
+  const reports = recent
+    .filter((e) => now - e.at < 3600000)
+    .slice(0, 8)
+    .map(({ at, kind, delay, nearby }) => ({
+      at,
+      kind: kind ?? "Arrived",
+      delay,
+      nearby,
+    }));
+  const delays = [
+    ...new Map(
+      recent
+        .filter(
+          (e) => now - e.at < 30 * minute && e.kind === "Delayed" && e.delay,
+        )
+        .reverse()
+        .map((e) => [e.user, e.delay!]),
+    ).values(),
+  ].sort((a, b) => a - b);
+  const delay =
+    delays.length >= 2
+      ? Math.round(
+          (delays[Math.floor(delays.length / 2)] +
+            delays[Math.floor((delays.length - 1) / 2)]) /
+            2,
+        )
+      : undefined;
+  const events: Observation[] = [];
+  for (const e of recent
+    .filter((e) => !e.kind || e.kind === "Arrived")
+    .reverse())
+    if (!events.length || e.at - events.at(-1)!.at > 2 * minute) events.push(e);
   const gaps = events
     .slice(1)
-    .map((e, i) => (e.at - events[i].at) / 60000)
-    .filter((g) => g <= 60);
-  const count = events.length,
-    latest = events.at(-1)?.at;
-  if (
-    new Set(events.map((e) => e.user)).size < 3 ||
-    gaps.length < 6 ||
-    !latest ||
-    now - latest > 86400000
-  )
-    return { count, latest };
-  const train = gaps.slice(0, -2),
-    mean = train.reduce((a, b) => a + b) / train.length;
-  const mae = gaps.slice(-2).reduce((s, g) => s + Math.abs(g - mean), 0) / 2;
-  return {
-    count,
+    .map((e, i) => ({ ...e, gap: (e.at - events[i].at) / minute }))
+    .filter((e) => e.gap <= 60);
+  const latest = events.at(-1)?.at;
+  const common = {
+    reports,
+    delay,
+    delayRiders: delays.length,
     latest,
-    wait: Math.round(mean / 2),
-    mae: Math.round(mae),
-    score: Math.round(100 / (1 + mae / mean)),
+    count: events.length,
+    updated: recent[0]?.at,
   };
+  const date = (at: number) => new Date(at + 19800000);
+  const similar = gaps.filter((e) => {
+    const d = Math.abs(date(e.at).getUTCHours() - date(now).getUTCHours());
+    return d <= 2 || d >= 22;
+  });
+  const sameDay = similar.filter(
+    (e) => date(e.at).getUTCDay() === date(now).getUTCDay(),
+  );
+  const sample = [sameDay, similar, gaps].find(
+    (group) =>
+      group.length >= 6 &&
+      new Set(group.map((e) => e.user)).size >= 3 &&
+      now - group.at(-1)!.at < 86400000,
+  );
+  if (!sample || !latest)
+    return {
+      ...common,
+      confidence: "Insufficient evidence",
+      wait: undefined,
+      score: undefined,
+      mae: undefined,
+      support: 0,
+    };
+  const train = sample.slice(0, -2);
+  const mean = train.reduce((sum, e) => sum + e.gap, 0) / train.length;
+  const mae =
+    sample.slice(-2).reduce((sum, e) => sum + Math.abs(e.gap - mean), 0) / 2;
+  const score = Math.round(100 / (1 + mae / mean));
+  return {
+    ...common,
+    support: sample.length,
+    confidence:
+      sample.length >= 12 && score >= 80 && now - latest < 3600000
+        ? "Higher confidence"
+        : "Limited confidence",
+    wait: Math.round(mean / 2),
+    mae: Math.round(mae * 10) / 10,
+    score,
+  };
+}
+export function reliability(r: Route) {
+  const rides = r.legs.filter((l) => l.mode !== "Walk");
+  if (!rides.length || rides.some((l) => l.community?.score == null)) return;
+  return Math.min(
+    ...rides.map((l, i) => {
+      const delay = l.community!.delay;
+      const next = rides[i + 1];
+      const slack = next
+        ? (next.start -
+            l.end -
+            r.legs
+              .slice(r.legs.indexOf(l) + 1, r.legs.indexOf(next))
+              .reduce((s, w) => s + w.end - w.start, 0)) /
+          minute
+        : Infinity;
+      return delay &&
+        Math.abs(l.start - Date.now()) < 30 * minute &&
+        delay > slack
+        ? Math.min(49, l.community!.score!)
+        : l.community!.score!;
+    }),
+  );
+}
+export function distance(a: Point, b: Point) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b[0] - a[0]) * rad) / 2) ** 2 +
+    Math.cos(a[0] * rad) *
+      Math.cos(b[0] * rad) *
+      Math.sin(((b[1] - a[1]) * rad) / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+}
+export function nextClass(classes: string[], now = Date.now()) {
+  for (let i = 0; i <= 7; i++) {
+    const day = ist(now + i * 86400000).slice(0, 10);
+    const clock = classes[new Date(day).getUTCDay()];
+    const at = Date.parse(day + "T" + clock + ":00+05:30");
+    if (clock && at > now) return at;
+  }
+}
+export function spending(
+  rows: { day: string; paise: number }[],
+  today = ist().slice(0, 10),
+) {
+  const day = 86400000,
+    monday = Date.parse(today) - ((new Date(today).getUTCDay() + 6) % 7) * day;
+  const daily = Array<number>(7).fill(0),
+    months: Record<string, number> = {};
+  let previous: number | undefined;
+  for (const row of rows) {
+    const m = row.day.slice(0, 7);
+    months[m] = (months[m] || 0) + row.paise;
+    const i = (Date.parse(row.day) - monday) / day;
+    if (i >= 0 && i < 7) daily[i] += row.paise;
+    if (i >= -7 && i < 0) previous = (previous ?? 0) + row.paise;
+  }
+  return { daily, previous, months, total: daily.reduce((a, b) => a + b, 0) };
 }

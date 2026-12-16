@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { relevant, type Board } from "../shared/arrivals.ts";
-import type { Route } from "../shared/core.ts";
-export function useBuses(routes?: Route[], active?: Route) {
+import type { Leg, Route } from "../shared/core.ts";
+export function useBuses(routes?: Route[], active?: Route, usual?: Leg) {
   const [board, set] = useState<Board>({});
   useEffect(() => {
     const legs = [...(routes || []), ...(active ? [active] : [])]
       .flatMap((r) => r.legs)
       .filter((l) => l.tracking);
+    if (usual) legs.push(usual);
     if (!legs.length) {
       set({});
       return;
@@ -50,6 +51,6 @@ export function useBuses(routes?: Route[], active?: Route) {
       document.removeEventListener("visibilitychange", refresh);
       worker.terminate();
     };
-  }, [routes, active]);
+  }, [routes, active, usual?.trip, usual?.start]);
   return board;
 }

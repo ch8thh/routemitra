@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { scryptSync, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { evidence } from "../shared/core.ts";
+import { evidence, reliability } from "../shared/core.ts";
 import { positions, address } from "./otp.ts";
 import { search, plan, live, otp, inside } from "./provider.ts";
 const db = new DatabaseSync(process.env.DB || "mitra.db");
@@ -17,7 +17,9 @@ const run = (sql: string, ...p: (string | number | null)[]) =>
   db.prepare(sql).run(...p);
 if (!get("pragma user_version").user_version)
   db.exec("BEGIN;" + readFileSync("migrations/001.sql", "utf8") + "COMMIT;");
-const app = express();
+if (get("pragma user_version").user_version === 1)
+  db.exec("BEGIN;" + readFileSync("migrations/002.sql", "utf8") + "COMMIT;");
+export const app = express();
 app.disable("x-powered-by");
 if (process.env.TRUST_LOCAL_PROXY === "1") app.set("trust proxy", "loopback");
 app.use((_req, res, next) => {
@@ -31,10 +33,10 @@ app.use((_req, res, next) => {
 setInterval(() => {
   run("delete from sessions where expires<=?", Date.now());
   run(
-    "update trips set token=null,location=null,located=null,expires=null where expires<=?",
+    "update trips set token=null,gpsKey=null,location=null,located=null,expires=null where expires<=?",
     Date.now(),
   );
-  run("delete from arrivals where at<?", Date.now() - 604800000);
+  run("delete from arrivals where at<?", Date.now() - 2419200000);
 }, 60000).unref();
 const limit = (n: number) => rateLimit({ windowMs: 60000, limit: n });
 app.use("/api", limit(120), express.json({ limit: "12kb" }));
@@ -142,14 +144,13 @@ app.post("/api/:action", async (req, res) => {
           if (key.success)
             leg.community = evidence(
               all(
-                "select at,user from arrivals where service=? and at>?",
+                "select at,user,kind,delay from arrivals where service=? and at>?",
                 key.data,
-                now - 604800000,
+                now - 2419200000,
               ) as { at: number; user: number }[],
             );
         }
-        if (rides.length && rides.every((l) => l.community?.score != null))
-          r.score = Math.min(...rides.map((l) => l.community!.score!));
+        r.score = reliability(r);
       }
       return send(routes);
     }
@@ -205,4 +206,4 @@ app.post("/api/:action", async (req, res) => {
   }
 });
 app.use(express.static("dist"));
-app.listen(Number(process.env.PORT || 3000), "127.0.0.1");
+if (import.meta.main) app.listen(Number(process.env.PORT || 3000), "127.0.0.1");

@@ -1,4 +1,3 @@
-import { evidence } from "../src/shared/core.ts";
 import { account } from "../src/server/account.ts";
 import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
@@ -18,10 +17,10 @@ export default {
     const now = Date.now();
     for (const [sql, t] of [
       ["DELETE FROM sessions WHERE expires<=?", now],
-      ["DELETE FROM arrivals WHERE at<?", now - 604800000],
+      ["DELETE FROM arrivals WHERE at<?", now - 2419200000],
       ["DELETE FROM geocode WHERE expires<=?", now],
       [
-        "UPDATE trips SET token=NULL,location=NULL,located=NULL,expires=NULL WHERE expires<=?",
+        "UPDATE trips SET token=NULL,gpsKey=NULL,location=NULL,located=NULL,expires=NULL WHERE expires<=?",
         now,
       ],
     ] as const)
@@ -70,26 +69,6 @@ export default {
         return send(
           await positions(z.array(z.string().max(180)).max(10).parse(b.ids)),
         );
-      if (k === "observations") {
-        const services = z
-          .array(z.array(z.string().max(160)).length(3))
-          .max(32)
-          .parse(b.services);
-        const keys = services.map((tuple) =>
-          JSON.stringify(tuple.map((v) => v.toLowerCase().trim())),
-        );
-        if (!keys.length) return send([]);
-        const rows = await all(
-          "SELECT service,user,at FROM arrivals WHERE service IN (" +
-            keys.map(() => "?").join(",") +
-            ") AND at>?",
-          ...keys,
-          now - 604800000,
-        );
-        return send(
-          keys.map((s) => evidence(rows.filter((r: any) => r.service === s))),
-        );
-      }
       if (k === "address") {
         const q = z.string().trim().min(3).max(160).parse(b.q);
         const h = digest(q.toLowerCase());

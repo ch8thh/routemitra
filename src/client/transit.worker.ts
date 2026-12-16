@@ -116,13 +116,7 @@ const end = (r: Ride) => r.base + r.run[3][2 * r.j];
 const board = (r: Ride) => r.p.path[r.i];
 const exit = (r: Ride) => r.p.path[r.j];
 const neighbors = new Map<number, number[]>();
-async function plan(req: Request) {
-  const net: Network = await load("network");
-  const reverse = req.when === "Arrive by",
-    sign = reverse ? -1 : 1;
-  const at = Math.floor((req.time ?? Date.now()) / 1000);
-  const origin = reverse ? req.c : req.a,
-    dest = reverse ? req.a : req.c;
+function serviceDays(at: number, net: Network) {
   const day0 = Math.floor((at + 19800) / 86400) * 86400 - 19800;
   const days = [-1, 0, 1].map((d) => {
     const base = day0 + d * 86400,
@@ -137,6 +131,58 @@ async function plan(req: Request) {
       ),
     };
   });
+
+  return days;
+}
+// Resolve manually entered or saved names only when one route and stop match.
+async function serviceAt([line, head, from]: string[]) {
+  const net: Network = await load("network");
+  const at = Math.floor(Date.now() / 1000);
+  const days = serviceDays(at, net);
+  const ids = new Set<string>();
+  let best: Ride | undefined,
+    match: { route: string; from: string } | undefined;
+  const equals = (a: string, b: string) =>
+    a.trim().toLowerCase() === b.trim().toLowerCase();
+  for (const p of net.patterns) {
+    if (p.kind !== "Bus" || !equals(p.line, line) || !equals(p.head, head))
+      continue;
+    for (let i = 0; i < p.path.length - 1; i++) {
+      const a = stop(p.path[i]);
+      if (!equals(a.name, from)) continue;
+      match = { route: p.routeId, from: a.stopId };
+      ids.add(JSON.stringify(match));
+      for (const run of p.runs)
+        for (const day of days) {
+          if (!day.active[run[1]]) continue;
+          const ride = {
+            run,
+            p,
+            day: day.day,
+            base: day.base + run[0],
+            i,
+            j: i + 1,
+          };
+          if (start(ride) >= at && (!best || start(ride) < start(best)))
+            best = ride;
+        }
+    }
+  }
+  if (ids.size !== 1) return;
+  if (!best) return { ref: match };
+  const a = stop(board(best)),
+    c = stop(exit(best));
+  const r = await details({ a, c, when: "Now", modes: ["Bus"], q: "" }, [best]);
+  return { ref: match, leg: r.legs[0] };
+}
+async function plan(req: Request) {
+  const net: Network = await load("network");
+  const reverse = req.when === "Arrive by",
+    sign = reverse ? -1 : 1;
+  const at = Math.floor((req.time ?? Date.now()) / 1000);
+  const origin = reverse ? req.c : req.a,
+    dest = reverse ? req.a : req.c;
+  const days = serviceDays(at, net);
   if (!days.some((day) => day.active.some(Boolean)))
     throw Error(
       "No active schedule for this date. Choose a date within the published service calendar.",
@@ -304,7 +350,12 @@ async function details(
     if (walk(from.p, a.p)) legs.push(walking(from, a, t));
     const path = geometry(g[p.shape], r);
     const metro = p.kind === "Metro";
+    const next = p.runs
+      .filter((x) => x[1] === run[1])
+      .map((x) => x[0] + x[3][2 * r.i + 1] - run[0] - run[3][2 * r.i + 1])
+      .filter((n) => n > 0);
     legs.push({
+      headway: next.length ? Math.round(Math.min(...next) / 60) : undefined,
       mode: p.kind,
       agency: metro ? "BMRCL" : "BMTC",
       line: p.line,
@@ -372,7 +423,12 @@ async function details(
 self.onmessage = async ({ data: { id, k, b } }) => {
   try {
     stops ??= await load("stops");
-    const value = k === "search" ? search(b.q) : await plan(b);
+    const value =
+      k === "search"
+        ? search(b.q)
+        : k === "service"
+          ? await serviceAt(b.service)
+          : await plan(b);
     self.postMessage({ id, value });
   } catch (e) {
     self.postMessage({
