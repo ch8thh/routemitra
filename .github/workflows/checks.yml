@@ -30,6 +30,7 @@ jobs:
           DB=:memory: PROVIDER=fixture npm start &
           for i in {1..30}; do curl -fsS http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
           BASE_URL=http://127.0.0.1:3000 node tests/browser/account.mjs
+          BASE_URL=http://127.0.0.1:3000 npm run saved:test
           npm run browser
           DB=:memory: PORT=3001 PROVIDER=fixture npm start &
           for i in {1..30}; do curl -fsS http://127.0.0.1:3001/ >/dev/null && break; sleep 1; done

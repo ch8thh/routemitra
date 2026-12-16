@@ -290,10 +290,10 @@ export function CityMap({
       const label = document.createElement("span");
       label.textContent = "🚌 " + (live.extra ? "Other " : "") + leg.line;
       const description =
-        arrivalText(leg, live) +
+        arrivalText(leg, live, Date.now(), tr) +
         " · GPS " +
         clock(live.fix) +
-        (live.exit ? " · Get off " + clock(live.exit) : "");
+        (live.exit ? tr(" · Get off ") + clock(live.exit) : "");
       const popup = document.createElement("div");
       popup.textContent = description;
       tracked.push(
@@ -358,7 +358,9 @@ export function CityMap({
         !picking &&
         (tracking.startsWith("Show ") ? (
           <button className="gps" onClick={() => focus.current?.()}>
-            {tracking}
+            {tr("Show ") +
+              tracking.split(" ")[1] +
+              tr(tracking.startsWith("Show 1 ") ? " live bus" : " live buses")}
           </button>
         ) : (
           <small className="gps">{tracking}</small>

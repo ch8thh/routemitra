@@ -239,6 +239,7 @@ export function ClassPlan({ me }: any) {
   );
 }
 export function Reports({
+  editing,
   reference,
   scheduled,
   service,
@@ -260,12 +261,13 @@ export function Reports({
   const [busy, B] = useState(false);
   return (
     <section id="reports">
-      <h2>{tr("Report bus")}</h2>
+      {!editing && <h2>{tr("Report bus")}</h2>}
       <p>{tr("Choose a bus in route details or enter its service here.")}</p>
       {service.map((s: string, i: number) => (
         <label key={i}>
           {tr(["Bus route", "Direction", "Stop"][i])}
           <input
+            disabled={busy}
             maxLength={160}
             value={s}
             onChange={(e) =>
@@ -278,99 +280,103 @@ export function Reports({
           />
         </label>
       ))}
-      {user ? (
-        <>
-          <Choice
-            label={tr("Report type")}
-            items={["Arrived", "Delayed", "Crowded", "Skipped stop"]}
-            value={kind}
-            set={K}
-          />
-          {kind === "Delayed" && (
-            <label>
-              {tr("Delay in minutes (optional)")}
-              <input
-                type="number"
-                min="1"
-                max="180"
-                value={delay}
-                onChange={(e) => D(e.target.value)}
-              />
-            </label>
-          )}
-          {leg?.boarding && (
+      {!editing &&
+        (user ? (
+          <>
+            <Choice
+              label={tr("Report type")}
+              items={["Arrived", "Delayed", "Crowded", "Skipped stop"]}
+              value={kind}
+              set={K}
+            />
+            {kind === "Delayed" && (
+              <label>
+                {tr("Delay in minutes (optional)")}
+                <input
+                  type="number"
+                  min="1"
+                  max="180"
+                  value={delay}
+                  onChange={(e) => D(e.target.value)}
+                />
+              </label>
+            )}
+            {leg?.boarding && (
+              <button
+                disabled={nearby || busy}
+                onClick={() => {
+                  if (!navigator.geolocation)
+                    return N(tr("Location unavailable"));
+                  B(true);
+                  navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                      B(false);
+                      const ok =
+                        pos.coords.accuracy <= 80 &&
+                        distance(leg.boarding, [
+                          pos.coords.latitude,
+                          pos.coords.longitude,
+                        ]) <= 200;
+                      L(ok);
+                      N(
+                        ok
+                          ? tr("Near stop confirmed on this device")
+                          : tr("Unable to confirm this stop"),
+                      );
+                    },
+                    () => {
+                      B(false);
+                      N(tr("Location unavailable"));
+                    },
+                    { timeout: 8000 },
+                  );
+                }}
+              >
+                {tr("Check proximity locally (optional)")}
+              </button>
+            )}
             <button
-              disabled={nearby || busy}
-              onClick={() => {
-                if (!navigator.geolocation)
-                  return N(tr("Location unavailable"));
+              className="primary"
+              disabled={busy || !service.every((s: string) => s.trim())}
+              onClick={async () => {
                 B(true);
-                navigator.geolocation.getCurrentPosition(
-                  (pos) => {
-                    B(false);
-                    const ok =
-                      pos.coords.accuracy <= 80 &&
-                      distance(leg.boarding, [
-                        pos.coords.latitude,
-                        pos.coords.longitude,
-                      ]) <= 200;
-                    L(ok);
-                    N(
-                      ok
-                        ? tr("Near stop confirmed on this device")
-                        : tr("Unable to confirm this stop"),
-                    );
-                  },
-                  () => {
-                    B(false);
-                    N(tr("Location unavailable"));
-                  },
-                  { timeout: 8000 },
-                );
+                try {
+                  await api("report", {
+                    service,
+                    kind,
+                    delay: kind === "Delayed" && delay ? +delay : undefined,
+                    ref: reference,
+                    tripId: leg?.trip,
+                    nearby,
+                  });
+                  N(tr("Report sent"));
+                  L(false);
+                  await update();
+                } finally {
+                  B(false);
+                }
               }}
             >
-              {tr("Check proximity locally (optional)")}
+              {tr("Send report")}
             </button>
-          )}
-          <button
-            className="primary"
-            disabled={busy || !service.every((s: string) => s.trim())}
-            onClick={async () => {
-              B(true);
-              try {
-                await api("report", {
-                  service,
-                  kind,
-                  delay: kind === "Delayed" && delay ? +delay : undefined,
-                  ref: reference,
-                  tripId: leg?.trip,
-                  nearby,
-                });
-                N(tr("Report sent"));
-                L(false);
-                await update();
-              } finally {
-                B(false);
-              }
-            }}
-          >
-            {tr("Send report")}
-          </button>
-          <p role="status">{tr(notice)}</p>
-        </>
-      ) : (
-        <p>{tr("Sign in to report a bus.")}</p>
-      )}
-      {scheduled && <p>{scheduled}</p>}
-      <ReportSummary data={ev} />
+            <p role="status">{tr(notice)}</p>
+          </>
+        ) : (
+          <p>{tr("Sign in to report a bus.")}</p>
+        ))}
+      {!editing && scheduled && <p>{scheduled}</p>}
+      {!editing && <ReportSummary data={ev} />}
     </section>
   );
 }
 export function ReportSummary({ data }: { data?: Leg["community"] }) {
+  const recent = data?.reports?.filter((r) => Date.now() - r.at < 3600000);
   return (
     <>
-      {data?.reports?.length ? (
-        data.reports.map((r, i) => (
+      {data === null ? (
+        <p>{tr("No reports available")}</p>
+      ) : recent?.length ? (
+        recent.map((r, i) => (
           <p key={i}>
             {tr(r.kind)} {r.delay ? r.delay + tr(" min") : ""} · {time(r.at)} ·{" "}
             {Math.floor((Date.now() - r.at) / 60000)} {tr("min ago")}
@@ -379,7 +385,7 @@ export function ReportSummary({ data }: { data?: Leg["community"] }) {
       ) : (
         <p>{tr("No recent community updates")}</p>
       )}
-      {data?.delay && (
+      {data?.delay && data.updated && Date.now() - data.updated < 1800000 && (
         <p>
           {tr("Reported delay ·")} {data.delay} {tr("min ·")} {data.delayRiders}{" "}
           {tr("riders")}
