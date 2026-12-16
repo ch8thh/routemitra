@@ -696,6 +696,18 @@ export function Trip({
           {leg.mode === "Bus" && (
             <button onClick={() => report(leg)}>{tr("Report bus")}</button>
           )}
+          <div className="step-controls">
+            <button disabled={!step} onClick={() => S(step - 1)}>
+              {tr("Previous")}
+            </button>
+            <button
+              className="primary"
+              disabled={!r?.legs[step + 1]}
+              onClick={() => S(step + 1)}
+            >
+              {tr("Next step")}
+            </button>
+          </div>
           <ol>
             {r?.legs.slice(step + 1).map((l, i) => (
               <li key={i}>
@@ -703,12 +715,6 @@ export function Trip({
               </li>
             ))}
           </ol>
-          <button disabled={!step} onClick={() => S(step - 1)}>
-            {tr("Previous")}
-          </button>
-          <button disabled={!r?.legs[step + 1]} onClick={() => S(step + 1)}>
-            {tr("Next step")}
-          </button>
           <button
             onClick={() => {
               G(!gps);
@@ -732,7 +738,7 @@ export function Trip({
         )}
       </p>
       <div className="row">
-        <button onClick={() => act("share")}>
+        <button className="primary" onClick={() => act("share")}>
           {tr("Create private link")}
         </button>
         <button onClick={() => act("check")}>{tr("Check in")}</button>

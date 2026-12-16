@@ -40,6 +40,16 @@ try {
     await click("Dashboard");
     await click("Save start, campus & service");
     await page.getByText("To MSRIT", { exact: true }).waitFor();
+    if (width === 390) {
+      assert.ok(await page.locator("aside").isHidden());
+      await click("Pin Private home, hostel or PG");
+      await page.locator("aside").waitFor();
+      await click("Cancel");
+      assert.ok(await page.locator("aside").isHidden());
+      page.once("dialog", (dialog) => dialog.dismiss());
+      await click("Delete commute");
+      await page.getByText("To MSRIT", { exact: true }).waitFor();
+    }
     await page.locator("[name=name]").fill("Student");
     await page.locator("[name=branch]").fill("CSE");
     await page.locator("[name=year]").fill("3");
