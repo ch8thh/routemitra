@@ -265,7 +265,7 @@ function App() {
       return E("Choose a future date and time in IST.");
     const request = rev.current;
     B(true);
-    const results = await api("plan", {
+    const results: Route[] = await api("plan", {
       a: x,
       c: y,
       time: usual || when === "Now" ? undefined : at,
@@ -274,6 +274,24 @@ function App() {
       modes,
       auto: modes.includes("Auto"),
     });
+    if (browserPlanner && !config.offline) {
+      const buses = results.flatMap((r) =>
+        r.legs.filter((l) => l.mode === "Bus"),
+      );
+      if (buses.length) {
+        const obs = await api("observations", {
+          services: buses.map((l) => [l.line, l.head, l.from]),
+        }).catch(() => []);
+        buses.forEach((l, i) => {
+          l.community = obs[i];
+        });
+        for (const result of results) {
+          const rides = result.legs.filter((l) => l.mode !== "Walk");
+          if (rides.length && rides.every((l) => l.community?.score != null))
+            result.score = Math.min(...rides.map((l) => l.community!.score!));
+        }
+      }
+    }
     if (request === rev.current) {
       R(results);
       B(false);

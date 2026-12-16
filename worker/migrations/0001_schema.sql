@@ -1,0 +1,18 @@
+CREATE TABLE users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,hash TEXT);
+CREATE TABLE sessions(token TEXT PRIMARY KEY,user INTEGER,expires INTEGER);
+CREATE TABLE preferences(user INTEGER PRIMARY KEY,home TEXT,campus TEXT,service TEXT);
+CREATE TABLE expenses(id INTEGER PRIMARY KEY,user INTEGER,day TEXT,mode TEXT,paise INTEGER);
+CREATE TABLE tips(id INTEGER PRIMARY KEY AUTOINCREMENT,user INTEGER,campus TEXT,topic TEXT,body TEXT,at INTEGER,hidden INTEGER DEFAULT 0);
+CREATE TABLE votes(tip INTEGER REFERENCES tips ON DELETE CASCADE,user INTEGER,PRIMARY KEY(tip,user));
+CREATE TABLE flags(tip INTEGER REFERENCES tips ON DELETE CASCADE,user INTEGER,PRIMARY KEY(tip,user));
+CREATE TABLE moderation(tip INTEGER,user INTEGER,at INTEGER,hidden INTEGER);
+CREATE TABLE arrivals(user INTEGER,service TEXT,at INTEGER);
+CREATE INDEX by_service ON arrivals(service,at);
+CREATE TABLE trips(id INTEGER PRIMARY KEY,user INTEGER,status TEXT,at INTEGER,token TEXT UNIQUE,expires INTEGER,location TEXT,located INTEGER);
+CREATE INDEX expenses_owner ON expenses(user,day);
+CREATE INDEX tips_campus ON tips(campus,at);
+CREATE INDEX trip_owner ON trips(user,status);
+CREATE UNIQUE INDEX one_active_trip ON trips(user) WHERE status NOT IN ('Ended','Arrived');
+CREATE INDEX arrivals_owner ON arrivals(user,at);
+CREATE INDEX expiry ON sessions(expires);
+CREATE TABLE geocode(key TEXT PRIMARY KEY,expires INTEGER,value TEXT);

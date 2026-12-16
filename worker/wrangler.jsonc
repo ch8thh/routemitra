@@ -1,0 +1,15 @@
+{
+  "name":"routemitra-api",
+  "main":"index.ts",
+  "compatibility_date":"2026-10-01",
+  "compatibility_flags":["nodejs_compat"],
+  "workers_dev":true,
+  "preview_urls":false,
+  "d1_databases":[{"binding":"DB","database_name":"routemitra","database_id":"8738cbe6-28ce-469f-85f9-2f4eef5f59b8"}],
+  "ratelimits":[
+    {"name":"GENERAL","namespace_id":"35781","simple":{"limit":120,"period":60}},
+    {"name":"AUTH","namespace_id":"35782","simple":{"limit":10,"period":60}},
+    {"name":"WRITE","namespace_id":"35783","simple":{"limit":30,"period":60}}
+  ],
+  "triggers":{"crons":["7 * * * *"]}
+}

@@ -8,6 +8,7 @@ export async function api(k: string, b: unknown = {}) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(b),
+    signal: AbortSignal.timeout(k === "observations" ? 3000 : 18000),
   });
   if (!res.ok)
     throw Error(
