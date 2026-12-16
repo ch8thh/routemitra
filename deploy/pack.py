@@ -24,7 +24,7 @@ for kind in ['Bus','Metro']:
     for r in read('stops'):
         ids[r['stop_id']] = len(stops)
         stops.append(dict(name=r['stop_name'], p=[float(r['stop_lat']),float(r['stop_lon'])],
-                          kind=kind,code=r.get('stop_code') or r['stop_id'],zone=r.get('zone_id') or r['stop_id'],platform=r.get('platform_code')))
+                          stopId=r['stop_id'],kind=kind,code=r.get('stop_code') or r['stop_id'],zone=r.get('zone_id') or r['stop_id'],platform=r.get('platform_code')))
     if 'calendar_dates.txt' in z.namelist():
         raise ValueError('Review service exceptions before publication')
     if 'transfers.txt' in z.namelist():
@@ -58,10 +58,10 @@ for kind in ['Bus','Metro']:
         times=[seconds(r[f]) for r in seq for f in ['arrival_time','departure_time']]
         if times!=sorted(times): raise ValueError(trip)
         base=times[0]
-        key=(t['route_id'],t['shape_id'],t['trip_headsign'],path)
+        key=(t['route_id'],t['shape_id'],t['trip_headsign'],path,tuple(int(r['stop_sequence']) for r in seq))
         if key not in groups:
             line=lines[key[0]]
-            groups[key]=dict(kind=kind,line=line['route_long_name' if kind=='Metro' else 'route_short_name'],head=key[2],shape=shapes[key[1]],fare=routes[key[0]] if kind=='Bus' else 0,path=path,runs=[],color=line.get('route_color'))
+            groups[key]=dict(routeId=key[0],sequence=key[4],kind=kind,line=line['route_long_name' if kind=='Metro' else 'route_short_name'],head=key[2],shape=shapes[key[1]],fare=routes[key[0]] if kind=='Bus' else 0,path=path,runs=[],color=line.get('route_color'))
         for start in freq.get(trip,[base]):
             groups[key]['runs'].append([start,services[t['service_id']],trip,[n-base for n in times],int(trip in freq)])
     if trips: raise ValueError('Missing stop times')

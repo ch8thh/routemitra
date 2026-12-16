@@ -7,6 +7,7 @@ import {
   type Route,
 } from "../shared/core.ts";
 type Stop = Place & {
+  stopId: string;
   kind: string;
   code: string;
   zone: string;
@@ -14,6 +15,8 @@ type Stop = Place & {
 };
 type Run = [number, number, string, number[], number];
 type Pattern = {
+  routeId: string;
+  sequence: number[];
   path: number[];
   runs: Run[];
   line: string;
@@ -319,6 +322,15 @@ async function details(
       end: end(r) * 1000,
       trip: (metro ? "BMRCL:" : "BMTC:") + run[2],
       serviceDate: r.day,
+      tracking: metro
+        ? undefined
+        : {
+            route: p.routeId,
+            from: a.stopId,
+            to: b.stopId,
+            board: p.sequence?.[r.i],
+            exit: p.sequence?.[r.j],
+          },
       color: p.color ? "#" + p.color : undefined,
       alerts: run[4] ? ["Frequency-based time estimate"] : undefined,
     });
