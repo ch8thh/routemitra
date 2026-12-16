@@ -85,9 +85,17 @@ function Timeline({
           {ist(route.start).slice(0, 10)} {tr("· IST")}
         </small>
         <button
-          onClick={() =>
-            document.querySelector("aside")?.scrollIntoView({ block: "center" })
-          }
+          onClick={() => {
+            const toggle =
+              document.querySelector<HTMLButtonElement>(".map-size");
+            if (toggle?.offsetWidth) {
+              if (toggle.getAttribute("aria-expanded") === "false")
+                toggle.click();
+              toggle.focus();
+            } else {
+              document.querySelector<HTMLElement>(".map")?.focus();
+            }
+          }}
         >
           <MapIcon />
           {tr("View map")}

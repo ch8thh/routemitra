@@ -13,6 +13,10 @@ import { createRoot } from "react-dom/client";
 import { useState, useEffect, useRef } from "react";
 import {
   Route as Logo,
+  Compass,
+  House,
+  Users,
+  Navigation,
   ArrowUpDown,
   LocateFixed,
   MapPin,
@@ -40,6 +44,12 @@ import "@fontsource-variable/dm-sans";
 import "./style.css";
 const allModes = ["Bus", "Metro", "Walk", "Auto", "Other"];
 
+const tabs = [
+  ["Plan", Compass],
+  ["Dashboard", House],
+  ["Community", Users],
+  ["Trip", Navigation],
+] as const;
 function Picker({ label, p, set, pin, locate, otp }: any) {
   const generation = useRef(0);
   const [items, I] = useState<any[]>([]),
@@ -595,14 +605,19 @@ function App() {
         </strong>
         {language}
         <nav>
-          {["Plan", "Dashboard", "Community", "Trip"].map((t) => (
+          {tabs.map(([t, Icon]) => (
             <button key={t} aria-pressed={tab === t} onClick={() => go(t)}>
+              <Icon aria-hidden="true" />
               {tr(t)}
             </button>
           ))}
         </nav>
       </header>
-      <main>
+      <main
+        data-map={
+          !!pin || tab === "Plan" || (tab === "Trip" && !!me.trip && !!active)
+        }
+      >
         <section className="panel" ref={ref}>
           <small className="flag">
             {config.otp
@@ -612,7 +627,7 @@ function App() {
                 : tr("Demo data · simulated trips")}{" "}
             {tr("/ IST")}
           </small>
-          {reminder}
+          {tab !== "Plan" && reminder}
           {msg && (
             <p className="error" role="alert">
               {tr(msg)}
@@ -691,7 +706,7 @@ function App() {
                   ))}
                 </div>
               )}
-              <div className="row">
+              <div className="row timing">
                 <Choice
                   label={tr("Travel time")}
                   items={["Now", "Depart at", "Arrive by"]}
@@ -781,6 +796,7 @@ function App() {
                 {busy ? tr("Finding routes…") : tr("Find routes")}
                 <ArrowRight />
               </button>
+              {reminder}
               <details>
                 <summary>{tr("Ask in plain English")}</summary>
                 <label>
@@ -1056,7 +1072,7 @@ function App() {
                   tr("Daily commute")
                 )}
               </h1>
-              <div className="row">
+              <div className="row shortcuts">
                 <button className="primary" onClick={() => report()}>
                   {tr("Report bus")}
                 </button>

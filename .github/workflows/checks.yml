@@ -32,6 +32,7 @@ jobs:
           BASE_URL=http://127.0.0.1:3000 node tests/browser/account.mjs
           BASE_URL=http://127.0.0.1:3000 npm run saved:test
           npm run browser
+          node tests/browser/mobile.mjs
           DB=:memory: PORT=3001 PROVIDER=fixture npm start &
           for i in {1..30}; do curl -fsS http://127.0.0.1:3001/ >/dev/null && break; sleep 1; done
           PORT=3001 node tests/browser/capstone.mjs
@@ -44,6 +45,12 @@ jobs:
           sleep 3
           BASE_URL=http://localhost:4182 node tests/browser/standalone.mjs
           BASE_URL=http://localhost:4182 npm run otp:test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mobile-layout
+          path: /tmp/mobile-*.png
+          retention-days: 2
   worker:
     name: Test Worker with local D1
     runs-on: ubuntu-latest
