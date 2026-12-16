@@ -69,7 +69,7 @@ sqlite3 routemitra-open.db ".backup '$HOME/mitra-transfer.db'"
 scp ~/mitra-transfer.db ubuntu@HOST:mitra/users.db
 ```
 
-5. On the VM run the following. Replace api.example.org first. Use a dedicated VM with the default Caddy configuration. Optional MODERATOR_ID and NOMINATIM_URL belong in ~/mitra/service.env with mode 600. The first start creates the schema from migrations/001.sql if uninitialized.
+5. On the VM run the following. Replace api.example.org first. Use a dedicated VM with the default Caddy configuration. Optional MODERATOR_ID and NOMINATIM_URL belong in ~/mitra/service.env with mode 600. The first start applies the incremental SQLite migrations through migrations/002.sql.
 
 ```bash
 cd ~/routemitra

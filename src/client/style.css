@@ -691,3 +691,118 @@ button.gps {
   color: #00634d;
   box-shadow: 0 1px 6px #14203933;
 }
+
+.summary-title strong,
+.summary-title b {
+  font-size: clamp(21px, 5vw, 26px);
+  line-height: 1.3;
+}
+.summary-title {
+  flex-wrap: wrap;
+}
+.rating {
+  font-size: 14px;
+  font-weight: 650;
+  color: #52617a;
+}
+.rating::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.rating[data-grade="high"] {
+  color: #096337;
+}
+.rating[data-grade="medium"] {
+  color: #895100;
+}
+.rating[data-grade="low"] {
+  color: #ad2434;
+}
+.panel input[type="checkbox"] {
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  vertical-align: middle;
+  margin-right: 8px;
+  accent-color: var(--blue);
+}
+.panel label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.panel form label {
+  margin-block: 6px;
+}
+.panel progress {
+  width: 100%;
+  accent-color: var(--blue);
+}
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-block: 20px;
+}
+.week div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+.week small {
+  font-size: 11px;
+  max-width: 100%;
+  text-align: center;
+}
+.week i {
+  background: var(--blue);
+  width: 65%;
+  border-radius: 4px 4px 0 0;
+}
+.panel button,
+.panel select,
+.panel input {
+  max-width: 100%;
+}
+.panel details summary {
+  justify-content: flex-start;
+}
+:lang(kn) {
+  letter-spacing: normal;
+  line-height: 1.6;
+}
+@media (max-width: 780px) {
+  header {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-around;
+  }
+  nav {
+    width: 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  nav button {
+    font-size: 13px;
+  }
+}
+@font-face {
+  font-family: "RouteMitra Kannada";
+  src:
+    local("Noto Sans Kannada"),
+    local("Kannada Sangam MN"),
+    url("/fonts/NotoSansKannada-Regular.ttf") format("truetype");
+  font-display: swap;
+  unicode-range: U+0C80-0CFF;
+}
+:lang(kn) body,
+button:lang(kn) {
+  font-family: "DM Sans Variable", "RouteMitra Kannada", sans-serif;
+}

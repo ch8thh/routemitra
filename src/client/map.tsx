@@ -1,3 +1,4 @@
+import { tr } from "./language.tsx";
 import { keyOf, arrivalText, clock, type Board } from "../shared/arrivals.ts";
 import { routeColor } from "./Journey.tsx";
 import { useEffect, useRef, useState } from "react";
@@ -42,7 +43,7 @@ export function CityMap({
         path: l.path,
         dashed: l.mode === "Walk",
         color: routeColor(l),
-        label: l.mode === "Walk" ? "Walk · " + l.meters + " m" : l.line,
+        label: l.mode === "Walk" ? tr("Walk · ") + l.meters + " m" : l.line,
       })) || [];
     async function draw() {
       if (config.live) {
@@ -136,7 +137,7 @@ export function CityMap({
           maxZoom: 19,
           referrerPolicy: "strict-origin-when-cross-origin",
         })
-          .on("tileerror", () => set("Some map tiles unavailable"))
+          .on("tileerror", () => set(tr("Some map tiles unavailable")))
           .addTo(map);
         for (const line of lines) {
           L.polyline(line.path, {
@@ -189,8 +190,11 @@ export function CityMap({
           );
           for (const l of rides) {
             for (const [p, name] of [
-              [l.boarding ?? l.path[0], "Board at " + (l.from || "stop")],
-              [l.alighting ?? l.path.at(-1), "Get off at " + (l.to || "stop")],
+              [l.boarding ?? l.path[0], tr("Board at ") + (l.from || "stop")],
+              [
+                l.alighting ?? l.path.at(-1),
+                tr("Get off at ") + (l.to || "stop"),
+              ],
             ] as const)
               if (p)
                 L.circleMarker(p, {
@@ -215,7 +219,7 @@ export function CityMap({
             const fixes = await api("positions", { ids }).catch(() => []);
             if (cancel) return;
             layer.clearLayers();
-            status("No recent GPS for this trip");
+            status(tr("No recent GPS for this trip"));
             for (const f of fixes) {
               const l = rides.find(
                 (l) =>
@@ -263,7 +267,7 @@ export function CityMap({
         sync();
       }
     }
-    draw().catch(() => set("Map unavailable · use text search"));
+    draw().catch(() => set(tr("Map unavailable · use text search")));
     return () => {
       cancel = true;
       leaflet.current = null;
@@ -286,10 +290,10 @@ export function CityMap({
       const label = document.createElement("span");
       label.textContent = "🚌 " + (live.extra ? "Other " : "") + leg.line;
       const description =
-        arrivalText(leg, live) +
+        arrivalText(leg, live, Date.now(), tr) +
         " · GPS " +
         clock(live.fix) +
-        (live.exit ? " · Get off " + clock(live.exit) : "");
+        (live.exit ? tr(" · Get off ") + clock(live.exit) : "");
       const popup = document.createElement("div");
       popup.textContent = description;
       tracked.push(
@@ -337,8 +341,8 @@ export function CityMap({
       focus.current = null;
       status(
         buses.some((l) => l.start <= Date.now() + 5400000)
-          ? "No recent bus GPS"
-          : "GPS closer to departure",
+          ? tr("No recent bus GPS")
+          : tr("GPS closer to departure"),
       );
     }
     return () => {
@@ -348,27 +352,29 @@ export function CityMap({
     };
   }, [arrivals, r, a, b, config]);
   return (
-    <aside aria-label="Bengaluru map">
+    <aside aria-label={tr("Bengaluru map")}>
       <div ref={div} className="map" />
       {tracking &&
         !picking &&
         (tracking.startsWith("Show ") ? (
           <button className="gps" onClick={() => focus.current?.()}>
-            {tracking}
+            {tr("Show ") +
+              tracking.split(" ")[1] +
+              tr(tracking.startsWith("Show 1 ") ? " live bus" : " live buses")}
           </button>
         ) : (
           <small className="gps">{tracking}</small>
         ))}
-      {error && <small className="warning">{error}</small>}
+      {error && <small className="warning">{tr(error)}</small>}
       {picking && (
         <>
           <MapPin className="cross" size={42} fill="#ffcc54" />
           <div className="confirm">
             <button className="primary" onClick={() => pick(center.current)}>
               <Check />
-              Set {picking} at centre
+              {tr("Set")} {tr(picking)} {tr("at centre")}
             </button>
-            <button onClick={() => pick()}>Cancel</button>
+            <button onClick={() => pick()}>{tr("Cancel")}</button>
           </div>
         </>
       )}

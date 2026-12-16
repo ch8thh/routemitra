@@ -1,3 +1,9 @@
+import { arrivalText, keyOf } from "../shared/arrivals.ts";
+import { tr, Language, useLanguage } from "./language.tsx";
+import { Settings, ClassPlan, Reports, ReportSummary } from "./Commute.tsx";
+import { connect, street } from "./streets.ts";
+import { Info } from "lucide-react";
+import { type Leg, eveningTrip, reliability } from "../shared/core.ts";
 import { useBuses } from "./useBuses.ts";
 import { SignIn } from "./SignIn.tsx";
 import { BuildNotice } from "./BuildNotice.tsx";
@@ -18,7 +24,6 @@ import {
   browserPlanner,
   api,
   Choice,
-  time,
   Trip,
   Tips,
   Spending,
@@ -35,7 +40,6 @@ import "@fontsource-variable/dm-sans";
 import "./style.css";
 const allModes = ["Bus", "Metro", "Walk", "Auto", "Other"];
 
-const min = (ms: number) => Math.round(ms / 60000) + " min";
 function Picker({ label, p, set, pin, locate, otp }: any) {
   const generation = useRef(0);
   const [items, I] = useState<any[]>([]),
@@ -47,16 +51,17 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
     if (!p?.name || p.p) return;
     const rev = generation.current;
     let current = true;
-    S("Searching…");
+    S(tr("Searching…"));
     const t = setTimeout(async () => {
       try {
         const matches = await api("search", { q: p.name });
         if (current && rev === generation.current) {
           I(matches);
-          S(matches.length ? "" : "No matches. Try a map pin.");
+          S(matches.length ? "" : tr("No matches. Try a map pin."));
         }
       } catch (e) {
-        if (current && rev === generation.current) S(String(e));
+        if (current && rev === generation.current)
+          S(e instanceof Error ? e.message : String(e));
       }
     }, 350);
     return () => {
@@ -71,25 +76,25 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
           {label}
           <input
             value={p?.name || ""}
-            placeholder="Address, stop or station"
+            placeholder={tr("Address, stop or station")}
             onChange={(e) => set({ name: e.target.value })}
           />
         </label>
         {locate && (
-          <button aria-label="Device location" onClick={locate}>
+          <button aria-label={tr("Device location")} onClick={locate}>
             <LocateFixed />
           </button>
         )}
-        <button aria-label={"Pin " + label} onClick={pin}>
+        <button aria-label={tr("Pin ") + label} onClick={pin}>
           <MapPin />
         </button>
       </div>
-      <small role="status">{state}</small>
+      <small role="status">{tr(state)}</small>
       {otp && p?.name?.trim().length >= 3 && !p.p && (
         <button
           onClick={async () => {
             const seq = ++generation.current;
-            S("Checking OpenStreetMap…");
+            S(tr("Checking OpenStreetMap…"));
             try {
               const hits = await api("address", { q: p.name });
               if (seq !== generation.current) return;
@@ -97,15 +102,15 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
               S(
                 hits.length
                   ? "© OpenStreetMap contributors"
-                  : "No address found. Try a pin.",
+                  : tr("No address found. Try a pin."),
               );
             } catch {
               if (seq !== generation.current) return;
-              S("Address search unavailable. Select a stop or use a pin.");
+              S(tr("Address search unavailable. Select a stop or use a pin."));
             }
           }}
         >
-          Search address on OpenStreetMap
+          {tr("Search address on OpenStreetMap")}
         </button>
       )}
       {items.map((v, i) => (
@@ -116,7 +121,41 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
     </div>
   );
 }
+async function withReports(routes: Route[]) {
+  const buses = routes.flatMap((r) => r.legs.filter((l) => l.mode === "Bus"));
+  if (!buses.length) return routes;
+  const latest = await api("observations", {
+    targets: buses.map((l) => l.start),
+    refs: buses.map((l) => l.tracking),
+    services: buses.map((l) => [l.line, l.head, l.from]),
+  }).catch(() => []);
+  if (
+    buses.every(
+      (l, i) => JSON.stringify(l.community) === JSON.stringify(latest[i]),
+    )
+  )
+    return routes;
+  let i = 0;
+  return routes.map((r) => {
+    const next = {
+      ...r,
+      legs: r.legs.map((l) =>
+        l.mode === "Bus" ? { ...l, community: latest[i++] } : l,
+      ),
+    };
+    next.score = reliability(next);
+    return next;
+  });
+}
 function App() {
+  useLanguage();
+  const [reportLeg, setReportLeg] = useState<Leg>();
+  const [journey, setJourney] = useState<number>();
+  const [now, tick] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => tick(Date.now()), 60000);
+    return () => clearInterval(t);
+  }, []);
   const [guest, setGuest] = useState(false);
   const [config, C] = useState<any>();
   const [limited, setLimited] = useState(false);
@@ -201,15 +240,42 @@ function App() {
   async function refresh(init = false, supplied?: any) {
     const c = supplied ?? (await api("config"));
     if (!config && c.otp) U(allModes.filter((m) => m !== "Auto"));
-    C(c);
+    if (config?.user && c.user !== config.user) {
+      M({ expenses: [] });
+      G(undefined);
+      setTripPlaces([]);
+      Y(["", "", ""]);
+      setReportLeg(undefined);
+      A(undefined);
+      D(campuses[0]);
+      clear();
+      X(undefined);
+      setJourney(undefined);
+      T("Plan");
+    }
     if (c.user) {
       const m = await api("me");
+      C(c);
       M(m);
-      if (init && m.pref) {
+      if (!m.trip) G(undefined);
+      if (init && m.profile) U(m.profile.modes);
+      if (init && m.trip) {
+        try {
+          const stored = JSON.parse(
+            localStorage.getItem("rm-trip-" + c.user) || "null",
+          );
+          if (stored?.id === m.trip.id) {
+            G(stored.route);
+            setTripPlaces(stored.places);
+            T("Trip");
+          }
+        } catch {}
+      }
+      if (init && m.pref && !reportLeg) {
         K(m.pref.campus);
         if (m.pref.service) Y(JSON.parse(m.pref.service));
       }
-    }
+    } else C(c);
   }
   useEffect(() => {
     const error = (e: PromiseRejectionEvent) => {
@@ -221,13 +287,37 @@ function App() {
     void check();
     return () => window.removeEventListener("unhandledrejection", error);
   }, []);
+  const [usualService, scheduled] = useState<{
+    leg?: Leg;
+    ref?: { route: string; from: string };
+  }>();
   const key = JSON.stringify(service);
+  useEffect(() => {
+    let active = true;
+    scheduled(undefined);
+    if (browserPlanner && service.every((s) => s.trim())) {
+      const fetchNext = () =>
+        api("service", { service })
+          .then((v) => {
+            if (active) scheduled(v);
+          })
+          .catch(() => {});
+      const t = setTimeout(fetchNext, 350);
+      const id = setInterval(fetchNext, 60000);
+      return () => {
+        active = false;
+        clearTimeout(t);
+        clearInterval(id);
+      };
+    }
+  }, [key]);
+  const serviceRef = reportLeg?.tracking ?? usualService?.ref;
   useEffect(() => {
     let on = true;
     Z(null);
     if (service.every((s) => s.trim())) {
       const load = () =>
-        api("evidence", { service })
+        api("evidence", { service, refs: [serviceRef] })
           .catch(() => null)
           .then((v) => {
             if (on) Z(v);
@@ -240,7 +330,7 @@ function App() {
         clearInterval(t);
       };
     }
-  }, [key]);
+  }, [key, reportLeg, JSON.stringify(serviceRef)]);
   const rev = useRef(0);
   function clear() {
     rev.current++;
@@ -260,12 +350,12 @@ function App() {
   async function run(x = a, y = b, usual = false) {
     clear();
     if (x?.p && y?.p && x.p.join() === y.p.join())
-      return E("Choose different places.");
+      return E(tr("Choose different places."));
     if (!x?.p || !y?.p)
-      return E("Choose both places from suggestions or use the map.");
+      return E(tr("Choose both places from suggestions or use the map."));
     const at = Date.parse(clock + ":00+05:30");
     if (!usual && when !== "Now" && !(at > Date.now()))
-      return E("Choose a future date and time in IST.");
+      return E(tr("Choose a future date and time in IST."));
     const request = rev.current;
     B(true);
     const results: Route[] = await api("plan", {
@@ -277,26 +367,10 @@ function App() {
       modes,
       auto: modes.includes("Auto"),
     });
-    if (browserPlanner && !config.offline) {
-      const buses = results.flatMap((r) =>
-        r.legs.filter((l) => l.mode === "Bus"),
-      );
-      if (buses.length) {
-        const obs = await api("observations", {
-          services: buses.map((l) => [l.line, l.head, l.from]),
-        }).catch(() => []);
-        buses.forEach((l, i) => {
-          l.community = obs[i];
-        });
-        for (const result of results) {
-          const rides = result.legs.filter((l) => l.mode !== "Walk");
-          if (rides.length && rides.every((l) => l.community?.score != null))
-            result.score = Math.min(...rides.map((l) => l.community!.score!));
-        }
-      }
-    }
+    const enriched =
+      browserPlanner && !config.offline ? await withReports(results) : results;
     if (request === rev.current) {
-      R(results);
+      R(enriched);
       B(false);
       setTimeout(
         () =>
@@ -318,15 +392,31 @@ function App() {
     go("Plan");
     await run(x, y, true);
   }
-  const arrivals = useBuses(routes, active);
+  useEffect(() => {
+    if (!routes || !browserPlanner || config?.offline) return;
+    let retired = false;
+    const refreshReports = async () => {
+      if (document.hidden || tab !== "Plan") return;
+      const enriched = await withReports(routes);
+      if (!retired && enriched !== routes) R(enriched);
+    };
+    const timer = setInterval(refreshReports, 60000);
+    return () => {
+      retired = true;
+      clearInterval(timer);
+    };
+  }, [routes, tab, config?.offline]);
+  const arrivals = useBuses(routes, active, usualService?.leg);
   if (limited && (!config || tab === "Plan")) return <Saved retry={check} />;
-  if (!config) return <p role="alert">{msg || "Opening RouteMitra…"}</p>;
+  if (!config) return <p role="alert">{msg || tr("Opening RouteMitra…")}</p>;
   const { user, mod } = config;
   const ranked = compare(routes || [], budget, modes, order);
   const r = ranked[selected]?.r;
   const mapped = routes?.find((v) => v.legs === r?.legs);
   const account = config.offline ? (
-    <p role="status">Account services unavailable. You can still plan trips.</p>
+    <p role="status">
+      {tr("Account services unavailable. You can still plan trips.")}
+    </p>
   ) : (
     <SignIn done={() => refresh(true)} />
   );
@@ -336,68 +426,178 @@ function App() {
         <SignIn done={() => refresh(true)} guest={() => setGuest(true)} />
       </main>
     );
+  function report(l?: Leg) {
+    if (!l && me.trip && active) {
+      try {
+        const state = JSON.parse(
+          localStorage.getItem("rm-trip-" + user) || "null",
+        );
+        if (state?.id === me.trip.id)
+          l = active.legs.slice(state.step).find((v) => v.mode === "Bus");
+      } catch {}
+    }
+    if (l) {
+      setReportLeg(l);
+      Y([l.line, l.head, l.from]);
+    }
+    go("Community");
+  }
   const updates = (
-    <section>
-      <h2>BMTC arrivals</h2>
-      <p>
-        Enter the service you observed. Match the line, headsign and boarding
-        stop exactly to match an itinerary.
-      </p>
-      {service.map((s, i) => (
-        <input
-          key={i}
-          aria-label={["Bus route", "Direction", "Stop"][i]}
-          placeholder={["Bus route", "Direction", "Stop"][i]}
-          value={s}
-          onChange={(e) =>
-            Y(service.map((v, j) => (i === j ? e.target.value : v)))
-          }
-        />
-      ))}
-      {user && (
-        <button
-          disabled={!service.every(Boolean)}
-          onClick={async () => {
-            await api("report", { service });
-            Z(await api("evidence", { service }));
-          }}
-        >
-          Bus just arrived
-        </button>
+    <Reports
+      editing={tab === "Dashboard"}
+      reference={serviceRef}
+      scheduled={
+        usualService?.leg &&
+        arrivalText(
+          usualService.leg,
+          arrivals[keyOf(usualService.leg)],
+          Date.now(),
+          tr,
+        )
+      }
+      service={service}
+      change={(v: string[]) => {
+        setReportLeg(undefined);
+        Y(v);
+      }}
+      leg={reportLeg}
+      ev={ev}
+      user={user}
+      update={async () => {
+        const data = await api("evidence", {
+          service,
+          refs: [serviceRef],
+        });
+        Z(data);
+        if (reportLeg) {
+          reportLeg.community = data;
+          routes?.forEach((x) => {
+            x.score = reliability(x);
+          });
+          R(routes?.slice());
+        }
+      }}
+    />
+  );
+  const language = <Language />;
+  const homeCandidate =
+    a?.p && a.p.join() !== campuses[0].p.join() ? a : undefined;
+  const evening = me.profile?.evening ?? "20:00";
+  async function road(mode: "Auto" | "Walk", index?: number) {
+    if (!a?.p || !b?.p)
+      return E(tr("Choose both places from suggestions or use the map."));
+    if (
+      !confirm(
+        tr(
+          "Send these endpoints to routing.openstreetmap.de for an estimated street route?",
+        ),
+      )
+    )
+      return;
+    const req = rev.current;
+    B(true);
+    try {
+      const l = index != null ? r?.legs[index] : undefined;
+      const streetLeg = await street(
+        l ? { name: l.from, p: l.path[0] } : a,
+        l ? { name: l.to, p: l.path.at(-1)! } : b,
+        mode,
+      );
+      if (req !== rev.current) return;
+      const at = when === "Now" ? Date.now() : Date.parse(clock + ":00+05:30");
+      if (!Number.isFinite(at) || (when !== "Now" && at < Date.now()))
+        return E(tr("Choose a future date and time in IST."));
+      const result = connect(
+        l ? r : undefined,
+        index ?? 0,
+        streetLeg,
+        at,
+        when === "Arrive by",
+      );
+      const next = [
+        ...(routes ?? []).filter(
+          (x) =>
+            JSON.stringify(x.legs.map((l) => [l.mode, l.from, l.to])) !==
+            JSON.stringify(result.legs.map((l) => [l.mode, l.from, l.to])),
+        ),
+        result,
+      ];
+      const idx = compare(next, budget, modes, order).findIndex(
+        (v) => v.r === result,
+      );
+      R(next);
+      J(Math.max(0, idx));
+      V(idx >= 0);
+      E(
+        idx < 0
+          ? tr(
+              "Check mode filters and remove the fare limit for unknown auto fares.",
+            )
+          : "",
+      );
+      setTimeout(
+        () =>
+          document
+            .querySelector(".journey[data-selected=true]")
+            ?.scrollIntoView(),
+        50,
+      );
+    } catch (e) {
+      E(
+        e instanceof Error && e.message.startsWith("This connection")
+          ? e.message
+          : tr("Street routing unavailable. Try scheduled transport."),
+      );
+    } finally {
+      B(false);
+    }
+  }
+  async function start(share = false) {
+    if (user && r) {
+      if (me.trip && !confirm(tr("End the current trip and revoke its link?")))
+        return;
+      const { id } = await api("start", {
+        eta:
+          r.end > Date.now() + 5000 && r.end < Date.now() + 86400000
+            ? r.end
+            : undefined,
+      });
+      G(r);
+      setTripPlaces([a, b]);
+      try {
+        localStorage.setItem(
+          "rm-trip-" + user,
+          JSON.stringify({ id, route: r, places: [a, b], step: 0 }),
+        );
+      } catch {}
+      await refresh();
+    }
+    go("Trip");
+    if (share)
+      setTimeout(() => document.querySelector("#share")?.scrollIntoView(), 50);
+  }
+  const late =
+    eveningTrip(now, evening) ||
+    [r?.start, r?.end, active?.end].some((t) => t && eveningTrip(t, evening));
+  const reminder = late && (
+    <p role="status">
+      {tr(
+        "Evening travel · Check the last service, review walks and transfers, and share your trip with someone you trust. RouteMitra cannot provide emergency help.",
       )}
-      <p>
-        {ev?.latest
-          ? "Observed " +
-            time(ev.latest) +
-            " · " +
-            min(Date.now() - ev.latest) +
-            " ago · " +
-            ev.count +
-            " events in 7 days" +
-            (Date.now() - ev.latest > 3600000 ? " · stale" : "")
-          : "Community update unavailable"}
-      </p>
-      {ev?.score != null ? (
-        <p>
-          Estimated wait {ev.wait} min · held-out gap error {ev.mae} min ·
-          regularity {ev.score}/100
-        </p>
-      ) : (
-        <p>Insufficient independent reports. No official live feed.</p>
-      )}
-    </section>
+    </p>
   );
   return (
     <>
       <header>
         <strong>
           <Logo />
-          RouteMitra
+          {tr("RouteMitra")}
         </strong>
+        {language}
         <nav>
           {["Plan", "Dashboard", "Community", "Trip"].map((t) => (
             <button key={t} aria-pressed={tab === t} onClick={() => go(t)}>
-              {t}
+              {tr(t)}
             </button>
           ))}
         </nav>
@@ -406,24 +606,25 @@ function App() {
         <section className="panel" ref={ref}>
           <small className="flag">
             {config.otp
-              ? "Bengaluru · Reclaim GTFS"
+              ? tr("Bengaluru · Reclaim GTFS")
               : config.live
-                ? "Google Maps · Bengaluru"
-                : "Demo data · simulated trips"}{" "}
-            / IST
+                ? tr("Google Maps · Bengaluru")
+                : tr("Demo data · simulated trips")}{" "}
+            {tr("/ IST")}
           </small>
+          {reminder}
           {msg && (
             <p className="error" role="alert">
-              {msg}
+              {tr(msg)}
             </p>
           )}
           {tab === "Plan" ? (
             <>
-              <h1>Plan your commute</h1>
+              <h1>{tr("Plan your commute")}</h1>
               <div className="places">
                 <Picker
                   otp={config.otp}
-                  label="From"
+                  label={tr("From")}
                   p={a}
                   set={(p: Place) => {
                     clear();
@@ -433,14 +634,16 @@ function App() {
                   locate={() => {
                     const deny = () =>
                       E(
-                        "Location unavailable. Search manually or pin the map.",
+                        tr(
+                          "Location unavailable. Search manually or pin the map.",
+                        ),
                       );
                     if (!navigator.geolocation) return deny();
                     navigator.geolocation.getCurrentPosition(
                       (pos) => {
                         clear();
                         A({
-                          name: "My location",
+                          name: tr("My location"),
                           p: [pos.coords.latitude, pos.coords.longitude],
                         });
                       },
@@ -451,7 +654,7 @@ function App() {
                 />
                 <button
                   className="swap"
-                  aria-label="Swap"
+                  aria-label={tr("Swap")}
                   onClick={() => {
                     clear();
                     A(b);
@@ -462,7 +665,7 @@ function App() {
                 </button>
                 <Picker
                   otp={config.otp}
-                  label="To"
+                  label={tr("To")}
                   p={b}
                   set={(p: Place) => {
                     clear();
@@ -473,7 +676,7 @@ function App() {
               </div>
               {!config.live && !config.otp && (
                 <div className="row quick">
-                  Try{" "}
+                  {tr("Try")}{" "}
                   {["Indiranagar Metro", "Majestic"].map((name) => (
                     <button
                       key={name}
@@ -490,7 +693,7 @@ function App() {
               )}
               <div className="row">
                 <Choice
-                  label="Travel time"
+                  label={tr("Travel time")}
                   items={["Now", "Depart at", "Arrive by"]}
                   value={when}
                   set={(s: string) => {
@@ -499,11 +702,11 @@ function App() {
                   }}
                 />
                 <label>
-                  Max fare ₹
+                  {tr("Max fare ₹")}
                   <input
                     type="number"
                     min="0"
-                    placeholder="Any"
+                    placeholder={tr("Any")}
                     value={budget}
                     onChange={(e) => {
                       J(0);
@@ -515,7 +718,7 @@ function App() {
               </div>
               {when !== "Now" && (
                 <label>
-                  Date and time IST
+                  {tr("Date and time IST")}
                   <input
                     type="datetime-local"
                     value={clock}
@@ -526,15 +729,16 @@ function App() {
                   />
                 </label>
               )}
-              <details>
+              <details id="preferences">
                 <summary>
-                  <SlidersHorizontal /> Modes & preferences
+                  <SlidersHorizontal /> {tr("Modes & preferences")}
                 </summary>
                 <div className="row">
                   {allModes
                     .filter(
                       (m) =>
-                        !browserPlanner || ["Walk", "Metro", "Bus"].includes(m),
+                        !browserPlanner ||
+                        ["Walk", "Metro", "Bus", "Auto"].includes(m),
                     )
                     .map((m) => (
                       <button
@@ -549,13 +753,19 @@ function App() {
                           );
                         }}
                       >
-                        {m}
+                        {tr(m)}
                       </button>
                     ))}
                 </div>
                 <Choice
-                  label="Sort by"
-                  items={["Quickest", "Fewer transfers", "Less walking"]}
+                  label={tr("Sort by")}
+                  items={[
+                    "Quickest",
+                    "Cheapest",
+                    "Most Reliable",
+                    "Fewer transfers",
+                    "Less walking",
+                  ]}
                   value={order}
                   set={(s: string) => {
                     clear();
@@ -568,15 +778,17 @@ function App() {
                 disabled={busy}
                 onClick={() => run()}
               >
-                {busy ? "Finding routes…" : "Find routes"}
+                {busy ? tr("Finding routes…") : tr("Find routes")}
                 <ArrowRight />
               </button>
               <details>
-                <summary>Ask in plain English</summary>
+                <summary>{tr("Ask in plain English")}</summary>
                 <label>
-                  Request
+                  {tr("Request")}
                   <textarea
-                    placeholder="Get me to MSRIT before 9 am for under ₹50"
+                    placeholder={tr(
+                      "Get me to MSRIT before 9 am for under ₹50",
+                    )}
                     value={query}
                     onChange={(e) => Q(e.target.value)}
                   />
@@ -585,69 +797,101 @@ function App() {
                   onClick={() => {
                     const v = parse(query);
                     clear();
-                    if (v.from) A({ name: v.from } as Place);
-                    D(
-                      campuses.find(
-                        (p) => p.name.toLowerCase() === v.to?.toLowerCase(),
-                      ) || ({ name: v.to || "" } as Place),
-                    );
+                    const h = me.pref && JSON.parse(me.pref.home);
+                    const home = h?.p ? h : undefined;
+                    const resolve = (name?: string) =>
+                      /^home$/i.test(name ?? "")
+                        ? home
+                        : /^(college|msrit)$/i.test(name ?? "")
+                          ? campuses[0]
+                          : name
+                            ? ({ name } as Place)
+                            : undefined;
+                    if (v.from) A(resolve(v.from));
+                    else if (v.to)
+                      A(/^home$/i.test(v.to) ? campuses[0] : (home ?? a));
+                    if (v.to) D(resolve(v.to));
                     W(v.when);
                     H(v.clock);
                     F(v.budget);
                     O(v.order);
-                    U(
-                      /bus only/i.test(query)
-                        ? ["Bus", "Walk"]
-                        : /metro only/i.test(query)
-                          ? ["Metro", "Walk"]
-                          : config.otp
-                            ? allModes.filter((m) => m !== "Auto")
-                            : allModes,
-                    );
+                    const chosen =
+                      v.modes ??
+                      me.profile?.modes ??
+                      (config.otp
+                        ? allModes.filter((m) => m !== "Auto")
+                        : allModes);
+                    U(chosen);
+                    document
+                      .querySelector("#preferences")
+                      ?.setAttribute("open", "");
                     E(
-                      "Review places, date, modes and budget. Confirm with Find routes.",
+                      tr(
+                        "Review places, date, modes and budget. Confirm with Find routes.",
+                      ),
                     );
                   }}
                 >
-                  Fill form
+                  {tr("Fill form")}
                 </button>
               </details>
               {browserPlanner && (
                 <p>
-                  Scheduled trips within six hours · up to three transfers.
-                  Walking links are approximate and may cross barriers.
+                  {tr(
+                    "Scheduled trips within six hours · up to three transfers. Walking links are approximate and may cross barriers.",
+                  )}
                 </p>
+              )}
+              {browserPlanner && modes.includes("Auto") && (
+                <>
+                  <button disabled={busy} onClick={() => road("Auto")}>
+                    {tr("Estimate direct auto")}
+                  </button>
+                  <p>
+                    {tr(
+                      "OSRM uses car travel time. Pickup, traffic and fares are unavailable. You can also replace an access walk in route details.",
+                    )}
+                  </p>
+                </>
               )}
               {routes && (
                 <section id="results">
                   {config.otp && (
                     <p>
-                      Reclaim schedules and fare estimates may differ from
-                      actual service. Journey totals use the timetable. Bus
-                      predictions and GPS from{" "}
+                      {tr(
+                        "Reclaim schedules and fare estimates may differ from actual service. Journey totals use the timetable. Bus predictions and GPS from",
+                      )}{" "}
                       <a href="https://maps.reclaim.city/bengaluru/">
-                        reclaim.city
+                        {tr("reclaim.city")}
                       </a>{" "}
-                      appear when available.
+                      {tr("appear when available.")}
                     </p>
                   )}
-                  <h2>{ranked.length} options returned</h2>
+                  <h2>
+                    {ranked.length} {tr("options returned")}
+                  </h2>
                   {!ranked.length && (
-                    <p>No matching trips. Check filters, time or coverage.</p>
+                    <p>
+                      {tr(
+                        "No matching trips. Check filters, time or coverage.",
+                      )}
+                    </p>
                   )}
                   {routes.some((r) => r.fare == null) && (
                     <p>
-                      Unknown fares excluded from price comparisons and budget
-                      searches.
+                      {tr(
+                        "Unknown fares excluded from price comparisons and budget searches.",
+                      )}
                     </p>
                   )}
                   {!ranked.some((x) => x.r.score != null) && (
-                    <p>Most Reliable · insufficient evidence</p>
+                    <p>{tr("Most Reliable · insufficient evidence")}</p>
                   )}
-                  {modes.includes("Auto") &&
+                  {!browserPlanner &&
+                    modes.includes("Auto") &&
                     !routes.some((v) =>
                       v.legs.some((l) => l.mode === "Auto"),
-                    ) && <p>Auto connection unavailable</p>}
+                    ) && <p>{tr("Auto connection unavailable")}</p>}
                   <JourneyOptions
                     arrivals={arrivals}
                     options={ranked}
@@ -657,57 +901,81 @@ function App() {
                       J(i);
                       V(open);
                     }}
-                    from={a?.name || "Origin"}
-                    to={b?.name || "Destination"}
+                    from={a?.name || tr("Origin")}
+                    to={b?.name || tr("Destination")}
                     google={config.live}
                   >
                     {r && (
                       <>
                         {" "}
-                        <button
-                          className="primary"
-                          onClick={async () => {
-                            if (user) {
-                              if (
-                                me.trip &&
-                                !confirm(
-                                  "End the current trip and revoke its link?",
-                                )
-                              )
-                                return;
-                              await api("start");
-                              G(r);
-                              setTripPlaces([a, b]);
-                              await refresh();
-                            }
-                            go("Trip");
-                          }}
-                        >
-                          {user ? "Start trip" : "Sign in for trip mode"}
+                        <button className="primary" onClick={() => start()}>
+                          {user
+                            ? tr("Start trip")
+                            : tr("Sign in for trip mode")}
                         </button>
                         <button
                           onClick={() => {
+                            setJourney(undefined);
                             X(r.fare);
                             go("Dashboard");
                           }}
                         >
-                          Log expense
+                          {tr("Log expense")}
                         </button>
+                        {user && (
+                          <button
+                            className="primary"
+                            onClick={() => start(true)}
+                          >
+                            {tr("Start & share trip")}
+                          </button>
+                        )}
+                        {r.legs.map((l, i) =>
+                          l.mode === "Bus" ? (
+                            <button key={i} onClick={() => report(l)}>
+                              {tr("Report bus ·")} {l.line} · {l.from}
+                            </button>
+                          ) : browserPlanner && l.mode === "Walk" ? (
+                            <div key={i}>
+                              <p>
+                                {l.from} → {l.to}
+                              </p>
+                              <button
+                                disabled={busy}
+                                onClick={() => road("Walk", i)}
+                              >
+                                {tr("Get walking directions")}
+                              </button>
+                              {!browserPlanner &&
+                                modes.includes("Auto") &&
+                                (i === 0 || i === r.legs.length - 1) && (
+                                  <button
+                                    disabled={busy}
+                                    onClick={() => road("Auto", i)}
+                                  >
+                                    {tr("Replace walk with auto")}
+                                  </button>
+                                )}
+                            </div>
+                          ) : null,
+                        )}
                         <Tips {...{ campus, r, user, mod }} />
                       </>
                     )}
                   </JourneyOptions>{" "}
                   <p>
-                    Choose an option for steps. Labels compare these results
-                    only.
+                    {tr(
+                      "Choose an option for steps. Labels compare these results only.",
+                    )}
                   </p>
                   <details>
-                    <summary>How reliability works</summary>Lowest score across
-                    all rides. Only journeys with evidence for every ride
-                    qualify. Three riders and six gaps within an hour required
-                    over seven days, latest within a day. Score = 100 divided by
-                    one plus relative forecast error on two recent gaps. No
-                    operator history available.
+                    <summary>
+                      <Info size={18} />
+                      {tr("How reliability works")}
+                    </summary>
+                    {tr(
+                      "Lowest score across all rides. Only journeys with evidence for every ride qualify. Three riders and six gaps within an hour required over 28 days, latest within a day. Score = 100 divided by one plus relative forecast error on two recent gaps. No operator history available. A corroborated delay beyond the connection margin caps the score at 49. Green starts at 80, amber at 50 and grey means unknown.",
+                    )}
                   </details>
                 </section>
               )}
@@ -720,32 +988,35 @@ function App() {
             </>
           ) : tab === "Privacy" ? (
             <>
-              <h1>Privacy</h1>
+              <h1>{tr("Privacy")}</h1>
               <p>
                 {browserPlanner
-                  ? "Schedule searches run on this device. For nearby departures your browser requests public feeds from reclaim.city without sending your itinerary."
-                  : "Search and trip coordinates go to our server and in Google mode to Google."}{" "}
-                Address searches in open mode go to Nominatim. Open and demo
-                tiles reveal the map area to OpenStreetMap. We store account
-                email, password hash, sessions, saved places, spending,
-                community activity and trip status. Reports are pruned on new
-                submissions after seven days. Tips are public. GPS sharing
-                stores the latest point until revoked or cleared. Anyone with
-                the link can read it until expiry. Avoid posting addresses.
+                  ? tr(
+                      "Schedule searches run on this device. For nearby departures your browser requests public feeds from reclaim.city without sending your itinerary.",
+                    )
+                  : tr(
+                      "Search and trip coordinates go to our server and in Google mode to Google.",
+                    )}{" "}
+                {tr(
+                  "Trip steps stay on this device until sign-out or completion. Optional street requests send endpoints to routing.openstreetmap.de. Profile details appear on tips only if you opt in.",
+                )}{" "}
+                {tr(
+                  "Address searches in open mode go to Nominatim. Open and demo tiles reveal the map area to OpenStreetMap. We store account email, password hash, sessions, saved places, spending, community activity and trip status. Reports are pruned on new submissions after 28 days. Tips are public. GPS sharing stores the latest point until revoked or cleared. Anyone with the link can read it until expiry. Avoid posting addresses.",
+                )}
               </p>
               <a href="https://policies.google.com/privacy">
-                Google Privacy Policy
+                {tr("Google Privacy Policy")}
               </a>
             </>
           ) : tab === "Terms" ? (
             <>
-              <h1>Terms</h1>
+              <h1>{tr("Terms")}</h1>
               <p>
-                Verify schedules, fares and safe access independently. Sharing
-                is not an emergency service. Submit only accurate observations.
-                Using Google Maps features also binds you to the{" "}
+                {tr(
+                  "Verify schedules, fares and safe access independently. Sharing is not an emergency service. Submit only accurate observations. Using Google Maps features also binds you to the",
+                )}{" "}
                 <a href="https://maps.google.com/help/terms_maps/">
-                  Google Maps terms
+                  {tr("Google Maps terms")}
                 </a>
                 .
               </p>
@@ -754,76 +1025,174 @@ function App() {
             account
           ) : tab === "Trip" ? (
             me.trip ? (
-              <Trip trip={me.trip} r={active} refresh={() => refresh()} />
+              <Trip
+                key={me.trip.id}
+                owner={user}
+                report={report}
+                trip={me.trip}
+                r={active}
+                refresh={() => refresh()}
+                complete={(id: number) => {
+                  X(active?.fare);
+                  setJourney(id);
+                  T((current) => (current === "Trip" ? "Dashboard" : current));
+                  setTimeout(
+                    () => document.querySelector("#expenses")?.scrollIntoView(),
+                    50,
+                  );
+                }}
+              />
             ) : (
-              <p>Start a trip from route details.</p>
+              <p>{tr("Start a trip from route details.")}</p>
             )
           ) : (
             <>
-              <h1>Daily commute</h1>
+              <h1>
+                {me.profile ? (
+                  <>
+                    {tr("Hello,")} {me.profile.name}
+                  </>
+                ) : (
+                  tr("Daily commute")
+                )}
+              </h1>
+              <div className="row">
+                <button className="primary" onClick={() => report()}>
+                  {tr("Report bus")}
+                </button>
+                <button
+                  onClick={() =>
+                    document.querySelector("#expenses")?.scrollIntoView()
+                  }
+                >
+                  {tr("Expenses")}
+                </button>
+                {me.trip && (
+                  <button onClick={() => go("Trip")}>
+                    {tr(me.trip.status)}
+                  </button>
+                )}
+              </div>
+              <ClassPlan me={me} />
+              {me.pref && (
+                <p>
+                  {JSON.parse(me.pref.home).name || tr("Saved start")} →{" "}
+                  {me.pref.campus}
+                </p>
+              )}
               {me.pref && (
                 <>
                   <button className="primary" onClick={() => usual(false)}>
-                    To {me.pref.campus}
+                    {tr("To")} {me.pref.campus}
                   </button>
-                  <button onClick={() => usual(true)}>Back home</button>
+                  <button onClick={() => usual(true)}>{tr("Back home")}</button>
                   <button
                     onClick={async () => {
                       await api("forget");
                       await refresh();
                     }}
                   >
-                    Delete commute
+                    {tr("Delete commute")}
                   </button>
                 </>
               )}
+              <Settings
+                profile={me.profile}
+                mod={mod}
+                refresh={async () => {
+                  await refresh(true);
+                  clear();
+                }}
+                language={language}
+              />
               <Choice
-                label="Preferred campus"
+                label={tr("Preferred campus")}
                 value={campus}
                 set={K}
                 items={campuses.map((c) => c.name)}
               />
-              <p>Start · {a?.name || "Choose an origin in Plan"}</p>
-              {updates}
+              <Picker
+                label={tr("Private home, hostel or PG")}
+                p={a?.p ? homeCandidate : a}
+                otp={config.otp}
+                pin={() => P("origin")}
+                set={(p: Place) => {
+                  clear();
+                  A(p);
+                }}
+              />
+              {me.reviewId && (
+                <p>
+                  {tr("Private review number")} · {me.reviewId}
+                </p>
+              )}
+              {service.every(Boolean) && <p>{service.join(" · ")}</p>}
+              {usualService?.leg && (
+                <p>
+                  {arrivalText(
+                    usualService.leg,
+                    arrivals[keyOf(usualService.leg)],
+                    now,
+                    tr,
+                  )}
+                </p>
+              )}
+              {service.every(Boolean) && <ReportSummary data={ev} />}
+              <details>
+                <summary>{tr("Edit usual bus")}</summary>
+                {updates}
+              </details>
               <button
-                disabled={!a?.p}
+                disabled={(!homeCandidate && !me.pref) || (!!a?.name && !a.p)}
                 onClick={async () => {
                   await api("save", {
-                    home: a,
+                    home: homeCandidate ?? JSON.parse(me.pref.home),
                     campus,
                     service: service.every(Boolean) ? service : null,
                   });
                   await refresh();
                 }}
               >
-                Save start, campus & service
+                {tr("Save start, campus & service")}
               </button>
               <Spending
+                journey={journey}
+                budget={me.profile?.budget}
+                clearJourney={() => {
+                  setJourney(undefined);
+                  X(undefined);
+                }}
                 seed={seed}
                 rows={me.expenses}
                 refresh={() => refresh()}
               />
-              <Tips {...{ campus, user, mod }} />
+              <Tips
+                {...{ campus, user, mod }}
+                r={usualService?.leg ? { legs: [usualService.leg] } : undefined}
+              />
               <button
                 onClick={async () => {
                   await api("logout");
+                  try {
+                    localStorage.removeItem("rm-trip-" + user);
+                  } catch {}
                   location.reload();
                 }}
               >
-                Sign out
+                {tr("Sign out")}
               </button>
             </>
           )}
           <footer>
-            <button onClick={() => go("Privacy")}>Privacy</button>
-            <button onClick={() => go("Terms")}>Terms</button>{" "}
+            <button onClick={() => go("Privacy")}>{tr("Privacy")}</button>
+            <button onClick={() => go("Terms")}>{tr("Terms")}</button>{" "}
             {config.otp && (
               <a href="https://github.com/reclaimchennai/India_GTFS">
-                Reclaim · Vonter · India Metro (ODbL)
+                {tr("Reclaim · Vonter · India Metro (ODbL)")}
               </a>
             )}
             <a href="https://www.openstreetmap.org/copyright">
-              © OpenStreetMap contributors
+              {tr("© OpenStreetMap contributors")}
             </a>
           </footer>
         </section>
@@ -838,7 +1207,7 @@ function App() {
             if (p) {
               clear();
               (pin === "origin" ? A : D)({
-                name: "Map pin " + p.map((n) => n.toFixed(4)).join(", "),
+                name: tr("Map pin ") + p.map((n) => n.toFixed(4)).join(", "),
                 p,
               });
             }
