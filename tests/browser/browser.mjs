@@ -14,6 +14,7 @@ try {
     await page.goto(process.env.BASE_URL || "http://127.0.0.1:3000", {
       waitUntil: "domcontentloaded",
     });
+    await page.getByRole("button", { name: "Continue as guest" }).click();
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();
     await click("Device location");
@@ -44,6 +45,7 @@ try {
       .locator("[name=email]")
       .fill("user" + Date.now() + "@example.org");
     await page.locator("[name=password]").fill("test-password-123");
+    await click("Create account");
     await click("Register");
     await click("Plan");
     await click("Start trip");

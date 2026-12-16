@@ -571,3 +571,87 @@ aside {
   padding: 12px;
   border-radius: 12px;
 }
+
+main.entry {
+  grid-template-columns: minmax(0, 1fr);
+  display: grid;
+  place-items: center;
+  height: auto;
+  min-height: 100dvh;
+  background: #f4f7fc;
+  padding: 32px 16px;
+}
+.entry .signin {
+  width: min(100%, 436px);
+  padding: clamp(24px, 5vw, 40px);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: white;
+  box-shadow: 0 10px 32px #1420390a;
+}
+.signin .brand,
+.signin .remember {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.signin .brand {
+  margin-bottom: 32px;
+}
+.signin h2 {
+  margin: 0;
+  font-size: 28px;
+  letter-spacing: -0.035em;
+}
+.signin h2 + p {
+  margin: 4px 0 24px;
+  color: #52617a;
+}
+.signin .secret {
+  position: relative;
+  margin-top: 5px;
+}
+.signin .secret input {
+  padding-right: 50px;
+  margin: 0;
+}
+.signin .secret button {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  background: transparent;
+  color: #43516a;
+}
+.signin .remember {
+  cursor: pointer;
+  margin: 5px 0 12px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.remember input {
+  width: 18px;
+  min-height: 18px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.signin .switch,
+.signin .guest {
+  width: 100%;
+  color: var(--blue);
+  margin-top: 8px;
+}
+.signin .guest {
+  color: #34425c;
+  border: 1px solid var(--edge);
+}
+@media (max-width: 480px) {
+  main.entry {
+    background: white;
+    padding: 24px;
+  }
+  .entry .signin {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+}

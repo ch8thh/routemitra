@@ -78,6 +78,7 @@ try {
     );
     mode = "full";
     await page.getByRole("button", { name: "Check full planner" }).click();
+    await page.getByRole("button", { name: "Continue as guest" }).click();
     await page.getByText("Plan your commute").waitFor();
     mode = "partial";
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
