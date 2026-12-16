@@ -1,6 +1,9 @@
 name: Production planner
 on:
   workflow_dispatch:
+  push:
+    branches: [develop]
+    paths: [tests/browser/production.mjs]
   schedule:
     - cron: '42 3 * * *'
 permissions:
@@ -25,5 +28,6 @@ jobs:
       - run: npx playwright install chromium
       - run: |
           export CHROME=$(node -p "require('playwright').chromium.executablePath()")
+          node tests/browser/production.mjs
           BASE_URL=https://routemitra-six.vercel.app npm run otp:test
           node tests/browser/standalone.mjs
