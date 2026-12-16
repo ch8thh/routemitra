@@ -1,10 +1,9 @@
-import { tr } from "./language.tsx";
 import { arrivalText, keyOf } from "../shared/arrivals.ts";
-import { Language, useLanguage } from "./language.tsx";
-import { Settings, ClassPlan, Reports } from "./Commute.tsx";
+import { tr, Language, useLanguage } from "./language.tsx";
+import { Settings, ClassPlan, Reports, ReportSummary } from "./Commute.tsx";
 import { connect, street } from "./streets.ts";
 import { Info } from "lucide-react";
-import { type Leg, ist, reliability } from "../shared/core.ts";
+import { type Leg, eveningTrip, reliability } from "../shared/core.ts";
 import { useBuses } from "./useBuses.ts";
 import { SignIn } from "./SignIn.tsx";
 import { BuildNotice } from "./BuildNotice.tsx";
@@ -61,7 +60,8 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
           S(matches.length ? "" : tr("No matches. Try a map pin."));
         }
       } catch (e) {
-        if (current && rev === generation.current) S(String(e));
+        if (current && rev === generation.current)
+          S(e instanceof Error ? e.message : String(e));
       }
     }, 350);
     return () => {
@@ -121,10 +121,41 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
     </div>
   );
 }
+async function withReports(routes: Route[]) {
+  const buses = routes.flatMap((r) => r.legs.filter((l) => l.mode === "Bus"));
+  if (!buses.length) return routes;
+  const latest = await api("observations", {
+    targets: buses.map((l) => l.start),
+    refs: buses.map((l) => l.tracking),
+    services: buses.map((l) => [l.line, l.head, l.from]),
+  }).catch(() => []);
+  if (
+    buses.every(
+      (l, i) => JSON.stringify(l.community) === JSON.stringify(latest[i]),
+    )
+  )
+    return routes;
+  let i = 0;
+  return routes.map((r) => {
+    const next = {
+      ...r,
+      legs: r.legs.map((l) =>
+        l.mode === "Bus" ? { ...l, community: latest[i++] } : l,
+      ),
+    };
+    next.score = reliability(next);
+    return next;
+  });
+}
 function App() {
   useLanguage();
   const [reportLeg, setReportLeg] = useState<Leg>();
   const [journey, setJourney] = useState<number>();
+  const [now, tick] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => tick(Date.now()), 60000);
+    return () => clearInterval(t);
+  }, []);
   const [guest, setGuest] = useState(false);
   const [config, C] = useState<any>();
   const [limited, setLimited] = useState(false);
@@ -336,25 +367,10 @@ function App() {
       modes,
       auto: modes.includes("Auto"),
     });
-    if (browserPlanner && !config.offline) {
-      const buses = results.flatMap((r) =>
-        r.legs.filter((l) => l.mode === "Bus"),
-      );
-      if (buses.length) {
-        const obs = await api("observations", {
-          refs: buses.map((l) => l.tracking),
-          services: buses.map((l) => [l.line, l.head, l.from]),
-        }).catch(() => []);
-        buses.forEach((l, i) => {
-          l.community = obs[i];
-        });
-        for (const result of results) {
-          result.score = reliability(result);
-        }
-      }
-    }
+    const enriched =
+      browserPlanner && !config.offline ? await withReports(results) : results;
     if (request === rev.current) {
-      R(results);
+      R(enriched);
       B(false);
       setTimeout(
         () =>
@@ -376,6 +392,20 @@ function App() {
     go("Plan");
     await run(x, y, true);
   }
+  useEffect(() => {
+    if (!routes || !browserPlanner || config?.offline) return;
+    let retired = false;
+    const refreshReports = async () => {
+      if (document.hidden || tab !== "Plan") return;
+      const enriched = await withReports(routes);
+      if (!retired && enriched !== routes) R(enriched);
+    };
+    const timer = setInterval(refreshReports, 60000);
+    return () => {
+      retired = true;
+      clearInterval(timer);
+    };
+  }, [routes, tab, config?.offline]);
   const arrivals = useBuses(routes, active, usualService?.leg);
   if (limited && (!config || tab === "Plan")) return <Saved retry={check} />;
   if (!config) return <p role="alert">{msg || tr("Opening RouteMitra…")}</p>;
@@ -397,6 +427,15 @@ function App() {
       </main>
     );
   function report(l?: Leg) {
+    if (!l && me.trip && active) {
+      try {
+        const state = JSON.parse(
+          localStorage.getItem("rm-trip-" + user) || "null",
+        );
+        if (state?.id === me.trip.id)
+          l = active.legs.slice(state.step).find((v) => v.mode === "Bus");
+      } catch {}
+    }
     if (l) {
       setReportLeg(l);
       Y([l.line, l.head, l.from]);
@@ -405,6 +444,7 @@ function App() {
   }
   const updates = (
     <Reports
+      editing={tab === "Dashboard"}
       reference={serviceRef}
       scheduled={
         usualService?.leg &&
@@ -440,6 +480,8 @@ function App() {
     />
   );
   const language = <Language />;
+  const homeCandidate =
+    a?.p && a.p.join() !== campuses[0].p.join() ? a : undefined;
   const evening = me.profile?.evening ?? "20:00";
   async function road(mode: "Auto" | "Walk", index?: number) {
     if (!a?.p || !b?.p)
@@ -535,9 +577,8 @@ function App() {
       setTimeout(() => document.querySelector("#share")?.scrollIntoView(), 50);
   }
   const late =
-    ist().slice(11) >= evening ||
-    ist().slice(11) < "05:00" ||
-    (r && ist(r.end).slice(11) >= evening);
+    eveningTrip(now, evening) ||
+    [r?.start, r?.end, active?.end].some((t) => t && eveningTrip(t, evening));
   const reminder = late && (
     <p role="status">
       {tr(
@@ -688,7 +729,7 @@ function App() {
                   />
                 </label>
               )}
-              <details>
+              <details id="preferences">
                 <summary>
                   <SlidersHorizontal /> {tr("Modes & preferences")}
                 </summary>
@@ -774,15 +815,16 @@ function App() {
                     H(v.clock);
                     F(v.budget);
                     O(v.order);
-                    U(
-                      /bus only/i.test(query)
-                        ? ["Bus", "Walk"]
-                        : /metro only/i.test(query)
-                          ? ["Metro", "Walk"]
-                          : config.otp
-                            ? allModes.filter((m) => m !== "Auto")
-                            : allModes,
-                    );
+                    const chosen =
+                      v.modes ??
+                      me.profile?.modes ??
+                      (config.otp
+                        ? allModes.filter((m) => m !== "Auto")
+                        : allModes);
+                    U(chosen);
+                    document
+                      .querySelector("#preferences")
+                      ?.setAttribute("open", "");
                     E(
                       tr(
                         "Review places, date, modes and budget. Confirm with Find routes.",
@@ -845,7 +887,8 @@ function App() {
                   {!ranked.some((x) => x.r.score != null) && (
                     <p>{tr("Most Reliable · insufficient evidence")}</p>
                   )}
-                  {modes.includes("Auto") &&
+                  {!browserPlanner &&
+                    modes.includes("Auto") &&
                     !routes.some((v) =>
                       v.legs.some((l) => l.mode === "Auto"),
                     ) && <p>{tr("Auto connection unavailable")}</p>}
@@ -903,7 +946,8 @@ function App() {
                               >
                                 {tr("Get walking directions")}
                               </button>
-                              {modes.includes("Auto") &&
+                              {!browserPlanner &&
+                                modes.includes("Auto") &&
                                 (i === 0 || i === r.legs.length - 1) && (
                                   <button
                                     disabled={busy}
@@ -953,6 +997,9 @@ function App() {
                   : tr(
                       "Search and trip coordinates go to our server and in Google mode to Google.",
                     )}{" "}
+                {tr(
+                  "Trip steps stay on this device until sign-out or completion. Optional street requests send endpoints to routing.openstreetmap.de. Profile details appear on tips only if you opt in.",
+                )}{" "}
                 {tr(
                   "Address searches in open mode go to Nominatim. Open and demo tiles reveal the map area to OpenStreetMap. We store account email, password hash, sessions, saved places, spending, community activity and trip status. Reports are pruned on new submissions after 28 days. Tips are public. GPS sharing stores the latest point until revoked or cleared. Anyone with the link can read it until expiry. Avoid posting addresses.",
                 )}
@@ -1064,15 +1111,42 @@ function App() {
                 set={K}
                 items={campuses.map((c) => c.name)}
               />
-              <p>
-                {tr("Start ·")} {a?.name || tr("Choose an origin in Plan")}
-              </p>
-              {updates}
+              <Picker
+                label={tr("Private home, hostel or PG")}
+                p={a?.p ? homeCandidate : a}
+                otp={config.otp}
+                pin={() => P("origin")}
+                set={(p: Place) => {
+                  clear();
+                  A(p);
+                }}
+              />
+              {me.reviewId && (
+                <p>
+                  {tr("Private review number")} · {me.reviewId}
+                </p>
+              )}
+              {service.every(Boolean) && <p>{service.join(" · ")}</p>}
+              {usualService?.leg && (
+                <p>
+                  {arrivalText(
+                    usualService.leg,
+                    arrivals[keyOf(usualService.leg)],
+                    now,
+                    tr,
+                  )}
+                </p>
+              )}
+              {service.every(Boolean) && <ReportSummary data={ev} />}
+              <details>
+                <summary>{tr("Edit usual bus")}</summary>
+                {updates}
+              </details>
               <button
-                disabled={!a?.p}
+                disabled={(!homeCandidate && !me.pref) || (!!a?.name && !a.p)}
                 onClick={async () => {
                   await api("save", {
-                    home: a,
+                    home: homeCandidate ?? JSON.parse(me.pref.home),
                     campus,
                     service: service.every(Boolean) ? service : null,
                   });

@@ -778,11 +778,6 @@ button.gps {
   letter-spacing: normal;
   line-height: 1.6;
 }
-:lang(kn) body {
-  font-family:
-    "DM Sans Variable", "Noto Sans Kannada", "Kannada Sangam MN", "Tunga",
-    sans-serif;
-}
 @media (max-width: 780px) {
   header {
     flex-direction: row;
@@ -797,4 +792,17 @@ button.gps {
   nav button {
     font-size: 13px;
   }
+}
+@font-face {
+  font-family: "RouteMitra Kannada";
+  src:
+    local("Noto Sans Kannada"),
+    local("Kannada Sangam MN"),
+    url("/fonts/NotoSansKannada-Regular.ttf") format("truetype");
+  font-display: swap;
+  unicode-range: U+0C80-0CFF;
+}
+:lang(kn) body,
+button:lang(kn) {
+  font-family: "DM Sans Variable", "RouteMitra Kannada", sans-serif;
 }

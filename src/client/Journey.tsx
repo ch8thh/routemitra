@@ -159,7 +159,7 @@ function Timeline({
                           ? tr(" · Board ") + busClock(live.board)
                           : "") +
                         (live.exit
-                          ? " · Get off " + busClock(live.exit)
+                          ? tr(" · Get off ") + busClock(live.exit)
                           : "")}{" "}
                     {tr("· Updated")} {busClock(live.at)}
                   </p>
@@ -198,7 +198,12 @@ function Timeline({
                         : tr("Driving directions")}
                     </summary>
                     {l.directions.map((s, j) => (
-                      <p key={j}>{tr(s)}</p>
+                      <p key={j}>
+                        {s
+                          .split(" · ")
+                          .map((part, k) => (k < 2 ? tr(part) : part))
+                          .join(" · ")}
+                      </p>
                     ))}
                   </details>
                 )}

@@ -144,11 +144,18 @@ export function parse(q: string) {
         ? day + "T" + ist().slice(11)
         : "";
   return {
+    modes: /\b(bus only|only bus|by bus)\b/i.test(q)
+      ? ["Bus", "Walk"]
+      : /\b(metro only|only metro|by metro)\b/i.test(q)
+        ? ["Metro", "Walk"]
+        : /\bauto\b/i.test(q)
+          ? ["Bus", "Metro", "Walk", "Auto"]
+          : undefined,
     from: q.match(/\bfrom (.+?)(?= to | before | by |$)/i)?.[1],
     to: /get (?:me )?home\b/i.test(q)
       ? "home"
       : q.match(
-          /\bto (.+?)(?= (?:cheaply|from|before|by|at|after|for|under|within|tomorrow|today|depart|leaving|via|with|\d{4}-)|$|[.?!])/i,
+          /\bto (.+?)(?= (?:cheaply|from|before|by|at|after|for|under|within|tomorrow|today|depart|leaving|via|with|bus only|metro only|\d{4}-)|$|[.?!])/i,
         )?.[1],
     when: t
       ? /before|by/i.test(t[1])
@@ -180,7 +187,7 @@ type Observation = {
   nearby?: number;
 };
 const minute = 60000;
-export function evidence(rows: Observation[], now = Date.now()) {
+export function evidence(rows: Observation[], now = Date.now(), target = now) {
   const recent = rows
     .filter((e) => e.at <= now && now - e.at < 28 * 86400000)
     .sort((a, b) => b.at - a.at);
@@ -231,11 +238,11 @@ export function evidence(rows: Observation[], now = Date.now()) {
   };
   const date = (at: number) => new Date(at + 19800000);
   const similar = gaps.filter((e) => {
-    const d = Math.abs(date(e.at).getUTCHours() - date(now).getUTCHours());
+    const d = Math.abs(date(e.at).getUTCHours() - date(target).getUTCHours());
     return d <= 2 || d >= 22;
   });
   const sameDay = similar.filter(
-    (e) => date(e.at).getUTCDay() === date(now).getUTCDay(),
+    (e) => date(e.at).getUTCDay() === date(target).getUTCDay(),
   );
   const sample = [sameDay, similar, gaps].find(
     (group) =>
@@ -259,9 +266,10 @@ export function evidence(rows: Observation[], now = Date.now()) {
   const score = Math.round(100 / (1 + mae / mean));
   return {
     ...common,
+    latest: sample.at(-1)!.at,
     support: sample.length,
     confidence:
-      sample.length >= 12 && score >= 80 && now - latest < 3600000
+      sample.length >= 12 && score >= 80 && now - sample.at(-1)!.at < 3600000
         ? "Higher confidence"
         : "Limited confidence",
     wait: Math.round(mean / 2),
@@ -326,4 +334,52 @@ export function spending(
     if (i >= -7 && i < 0) previous = (previous ?? 0) + row.paise;
   }
   return { daily, previous, months, total: daily.reduce((a, b) => a + b, 0) };
+}
+
+export function savings(
+  totalPaise: number,
+  count: number,
+  pricePaise: number,
+  days: number,
+  rides: number,
+  metro: boolean,
+) {
+  if (
+    !Number.isInteger(days) ||
+    days < 1 ||
+    days > 31 ||
+    !Number.isInteger(rides) ||
+    rides < 1 ||
+    rides > 50 ||
+    !Number.isSafeInteger(pricePaise) ||
+    pricePaise <= 0 ||
+    pricePaise > 10000000 ||
+    !count
+  )
+    return;
+  const projected = Math.round((totalPaise * days * rides) / count);
+  const alternative = pricePaise * (metro ? days * rides : 1);
+  return { projected, alternative, saved: projected - alternative };
+}
+export function eveningTrip(at: number, threshold: string) {
+  const clock = ist(at).slice(11);
+  return clock >= threshold || clock < "05:00";
+}
+export function nearbyAlert(
+  legs: Leg[],
+  index: number,
+  distance: number,
+  accuracy: number,
+) {
+  if (
+    !Number.isFinite(distance + accuracy) ||
+    accuracy > 80 ||
+    distance + accuracy > 350
+  )
+    return;
+  if (index === legs.length - 1) return "Approaching destination";
+  if (legs[index].mode === "Walk") return "Prepare to transfer";
+  return legs.slice(index + 1).some((l) => l.mode !== "Walk")
+    ? "Get off for your transfer"
+    : "Prepare to get off";
 }

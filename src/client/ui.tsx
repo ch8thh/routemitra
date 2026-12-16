@@ -4,6 +4,8 @@ export const browserPlanner = import.meta.env.VITE_PLANNER === "browser";
 import { useRef, useState, useEffect } from "react";
 import {
   distance,
+  savings,
+  nearbyAlert,
   spending,
   type Leg,
   ist,
@@ -265,8 +267,14 @@ export function Spending({
       0,
     ) / 100;
   const count = entries.filter((e: any) => e.mode === kind).length;
-  const projected = (total(kind) / count) * +days * +rides;
-  const alternative = kind === "Metro" ? +pass * +days * +rides : +pass;
+  const plan = savings(
+    Math.round(total(kind) * 100),
+    count,
+    Math.round(+pass * 100),
+    +days,
+    +rides,
+    kind === "Metro",
+  );
   return (
     <section id="expenses">
       <h2>
@@ -452,21 +460,23 @@ export function Spending({
           {tr(label)}
           <input
             type="number"
-            min="1"
+            min={set === A ? ".01" : "1"}
+            step={set === A ? ".01" : "1"}
+            max={set === A ? 100000 : set === N ? 31 : 50}
             value={value}
             onChange={(e) => set(e.target.value)}
           />
         </label>
       ))}
-      {count && +pass > 0 && +days > 0 && +rides > 0 ? (
+      {plan ? (
         <p>
           {tr("Average ride ₹")}
           {(total(kind) / count).toFixed(2)} {tr("· projected ₹")}
-          {projected.toFixed(2)} ·{" "}
-          {projected > alternative ? (
+          {(plan.projected / 100).toFixed(2)} ·{" "}
+          {plan.saved > 0 ? (
             <>
               {tr("Consider this option · ₹")}
-              {(projected - alternative).toFixed(2)} {tr("saved")}
+              {(plan.saved / 100).toFixed(2)} {tr("saved")}
             </>
           ) : (
             tr("No projected savings")
@@ -630,19 +640,11 @@ export function Trip({
         if (target) {
           const d = distance(p, target);
           setMeters(Math.round(d));
-          if (d + pos.coords.accuracy <= 350 && !alerted.current.has(step)) {
+          const alert = nearbyAlert(r!.legs, step, d, pos.coords.accuracy);
+          if (alert && !alerted.current.has(step)) {
             alerted.current.add(step);
             persist(step);
-            N(
-              tr("Within about 350 m. ") +
-                (step === r!.legs.length - 1
-                  ? tr("Approaching destination")
-                  : leg?.mode === "Walk"
-                    ? tr("Prepare to transfer")
-                    : tr("Prepare to get off")) +
-                " · " +
-                leg?.to,
-            );
+            N(tr("Within about 350 m. ") + tr(alert) + " · " + leg?.to);
           }
         }
         if (publish && trip.expires > Date.now() && Date.now() - last > 15000) {

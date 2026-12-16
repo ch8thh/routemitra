@@ -322,3 +322,22 @@ test("statistical holdout and delay risk only with sufficient independent eviden
     undefined,
   );
 });
+
+import { eveningTrip, nearbyAlert, savings } from "../src/shared/core.ts";
+test("evening reminders, transfer and destination alerts reject inaccurate fixes", () => {
+  const at = Date.parse("2026-12-17T19:30:00+05:30");
+  assert.equal(eveningTrip(at, "19:30"), true);
+  assert.equal(eveningTrip(at, "20:00"), false);
+  const legs = [{ mode: "Bus" }, { mode: "Walk" }, { mode: "Metro" }] as Leg[];
+  assert.equal(nearbyAlert(legs, 0, 260, 100), undefined);
+  assert.equal(nearbyAlert(legs, 0, 320, 40), undefined);
+  assert.equal(nearbyAlert(legs, 0, 260, 30), "Get off for your transfer");
+  assert.equal(nearbyAlert(legs, 1, 200, 20), "Prepare to transfer");
+  assert.equal(nearbyAlert(legs, 2, 200, 20), "Approaching destination");
+});
+test("monthly savings counts metro card charges on every ride", () => {
+  assert.equal(savings(5000, 2, 50000, 22, 2, false)?.saved, 60000);
+  assert.equal(savings(5000, 2, 2000, 22, 2, true)?.saved, 22000);
+  assert.equal(savings(0, 0, 2000, 22, 2, true), undefined);
+  assert.equal(savings(5000, 2, 2000, 32, 2, true), undefined);
+});

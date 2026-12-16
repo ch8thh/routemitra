@@ -76,6 +76,11 @@ tips.user=? as mine,(select count(*) from votes where tip=tips.id) as votes,exis
       .array(service)
       .max(32)
       .parse(k === "evidence" ? [b.service] : b.services);
+    const targets = z
+      .array(z.int().min(0).max(8640000000000000))
+      .max(32)
+      .optional()
+      .parse(b.targets);
     const refs = z
       .array(z.object({ route: str, from: str }).nullish())
       .max(32)
@@ -99,6 +104,7 @@ tips.user=? as mine,(select count(*) from votes where tip=tips.id) as votes,exis
               (r.routeId === refs[i]?.route && r.stopId === refs[i]?.from)),
         ),
         now,
+        targets?.[i],
       ),
     );
     return send(k === "evidence" ? values[0] : values);
@@ -205,6 +211,12 @@ tips.user=? as mine,(select count(*) from votes where tip=tips.id) as votes,exis
       break;
     case "me":
       return send({
+        reviewId: (
+          await get(
+            "select id from users where id=? and json_extract(profile,'$.review')",
+            user,
+          )
+        )?.id,
         profile:
           JSON.parse(
             (await get("select profile from users where id=?", user))
