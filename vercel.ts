@@ -9,7 +9,7 @@ if (origin && !/^https:\/\/[a-z0-9.-]+\/?$/i.test(origin)) {
 }
 export const config: VercelConfig = {
   framework: "vite",
-  buildCommand: "npm run build",
+  buildCommand: "VITE_PLANNER=browser npm run build",
   outputDirectory: "dist",
   rewrites: origin
     ? [
