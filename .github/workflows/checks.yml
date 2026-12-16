@@ -31,8 +31,11 @@ jobs:
           for i in {1..30}; do curl -fsS http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
           BASE_URL=http://127.0.0.1:3000 node tests/browser/account.mjs
           npm run browser
-          node tests/browser/capstone.mjs
+          DB=:memory: PORT=3001 PROVIDER=fixture npm start &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:3001/ >/dev/null && break; sleep 1; done
+          PORT=3001 node tests/browser/capstone.mjs
       - name: Preview compressed schedules with account API unavailable
+        if: "!cancelled()"
         run: |
           export CHROME=$(node -p "require('playwright').chromium.executablePath()")
           VITE_PLANNER=browser npm run build
@@ -41,7 +44,7 @@ jobs:
           BASE_URL=http://localhost:4182 node tests/browser/standalone.mjs
           BASE_URL=http://localhost:4182 npm run otp:test
       - name: Inspect current production journeys as a guest
-        if: github.ref == 'refs/heads/preview/capstone'
+        if: always() && github.ref == 'refs/heads/preview/capstone'
         run: |
           export CHROME=$(node -p "require('playwright').chromium.executablePath()")
           BASE_URL=https://routemitra-six.vercel.app npm run otp:test
