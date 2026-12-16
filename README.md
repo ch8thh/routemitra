@@ -13,6 +13,8 @@ Continue as a guest, choose a starting point and select **Find routes**. Compare
 
 Timetables, live feed updates and community estimates are labelled separately. Grey indicates insufficient reliability data. Optional street routing provides walking directions and estimated auto travel times. Auto fares and pickup times are unavailable.
 
+On mobile, use the bottom tabs to switch screens. Expand the map to inspect a route or place a pin. On supported browsers, choose **Add to Home Screen** to launch RouteMitra in a standalone window. Live updates, map tiles and account features require internet access.
+
 ## Student accounts
 
 - Save a private home and campus, set class times and plan a departure with a travel buffer.

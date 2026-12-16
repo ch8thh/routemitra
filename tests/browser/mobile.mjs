@@ -16,6 +16,17 @@ try {
   await page.goto(process.env.BASE_URL || "http://127.0.0.1:3000", {
     waitUntil: "domcontentloaded",
   });
+  const manifest = await page
+    .locator('link[rel="manifest"]')
+    .getAttribute("href");
+  const details = await (
+    await page.request.get(new URL(manifest, page.url()).href)
+  ).json();
+  assert.equal(details.display, "standalone");
+  for (const icon of details.icons) {
+    const response = await page.request.get(new URL(icon.src, page.url()).href);
+    assert.equal(response.headers()["content-type"], "image/png");
+  }
   await tap("Continue as guest");
   const map = page.locator("aside");
   await page.locator(".leaflet-container").waitFor();
@@ -54,10 +65,6 @@ try {
     await page.setViewportSize({ width, height });
     await fits();
     await page.screenshot({ path: "/tmp/mobile-" + width + ".png" });
-    if (width === 390 || width === 320) {
-      const frame = (await page.screenshot({type:"jpeg", quality:65})).toString("base64");
-      for(const chunk of frame.match(/.{1,6000}/g)) console.log("LAYOUT"+width+" "+chunk);
-    }
     const area = async () => {
       const b = await map.boundingBox();
       return b.width * b.height;

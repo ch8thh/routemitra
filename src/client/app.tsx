@@ -1089,7 +1089,6 @@ function App() {
                   </button>
                 )}
               </div>
-              <ClassPlan me={me} />
               {me.pref && (
                 <p>
                   {JSON.parse(me.pref.home).name || tr("Saved start")} →{" "}
@@ -1097,21 +1096,14 @@ function App() {
                 </p>
               )}
               {me.pref && (
-                <>
+                <div className="commute-actions">
                   <button className="primary" onClick={() => usual(false)}>
                     {tr("To")} {me.pref.campus}
                   </button>
                   <button onClick={() => usual(true)}>{tr("Back home")}</button>
-                  <button
-                    onClick={async () => {
-                      await api("forget");
-                      await refresh();
-                    }}
-                  >
-                    {tr("Delete commute")}
-                  </button>
-                </>
+                </div>
               )}
+              <ClassPlan me={me} />
               <Settings
                 profile={me.profile}
                 mod={mod}
@@ -1159,6 +1151,7 @@ function App() {
                 {updates}
               </details>
               <button
+                className="primary"
                 disabled={(!homeCandidate && !me.pref) || (!!a?.name && !a.p)}
                 onClick={async () => {
                   await api("save", {
@@ -1171,6 +1164,18 @@ function App() {
               >
                 {tr("Save start, campus & service")}
               </button>
+              {me.pref && (
+                <button
+                  className="remove-commute"
+                  onClick={async () => {
+                    if (!window.confirm(tr("Delete saved commute?"))) return;
+                    await api("forget");
+                    await refresh();
+                  }}
+                >
+                  {tr("Delete commute")}
+                </button>
+              )}
               <Spending
                 journey={journey}
                 budget={me.profile?.budget}
