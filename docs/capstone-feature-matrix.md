@@ -1,10 +1,10 @@
 # Capstone feature matrix
 
-The baseline is GitHub commit `011ccd1`. This maps the supplied brief for AEC17, including all eight selected activity-book revisions. Separate copies of the blueprint and activity book were unavailable. “Implemented” describes the preview branch. Production promotion and physical-device checks are separate below. Original status comes from source inspection, with guest planning also checked against the public site.
+The AEC17 matrix compares the original planner at `011ccd1` with the deployed student features.
 
 Client file names are relative to `src/client/`, shared modules to `src/shared/`, and account.ts to `src/server/`. Test references are relative to `tests/`. **B** means browser/browser.mjs, **C** browser/capstone.mjs, **G** browser/otp-browser.mjs, **A** browser/account.mjs, **S** browser/standalone.mjs, **F** browser/saved-browser.mjs, **U** test.ts, **T** capstone.ts and **R** render.mjs with render.tsx. **W** means worker.mjs against disposable Wrangler D1. “Inspection” identifies a code path without a direct automated assertion.
 
-| Requirement | Original | Branch | Source | Coverage | Remaining limitation |
+| Requirement | Original | Current | Source | Coverage | Remaining limitation |
 |---|---|---|---|---|---|
 | Student planner, guest access and existing accounts | Implemented | Preserved | app.tsx, SignIn.tsx, account.ts | A B U T | Private writes require service access |
 | Browser GTFS scan, compression, caching and daily updates | Implemented | Preserved | transit.worker.ts, deploy/pack.py, .github/workflows/refresh.yml | G S T | Published calendar and coverage limits |
@@ -48,8 +48,6 @@ Client file names are relative to `src/client/`, shared modules to `src/shared/`
 | Evening reminder and emergency disclosure | Partial | Implemented | app.tsx, core.ts, ui.tsx | T C | No safety rating or emergency response |
 | Plain English intent, saved places, dates, budget, ranking, modes and review | Partial | Improved | core.ts, app.tsx | T U | Limited grammar, user confirms before routing |
 | Mobile and desktop layout, map, fallback and errors | Implemented | Improved | style.css, app.tsx, Saved.tsx | A B C G S F | Chromium widths do not replace iOS or Android field testing |
-| Backward-compatible D1 and local migrations | Initial schemas | Implemented | worker/migrations/0002_commute.sql, migrations/002.sql, server.ts | T both schemas, U Express, W runtime | Production migration pending |
-| Hosted architecture, deployment and preview | Existing | Preview branch | vercel.ts, worker/wrangler.jsonc, .github/workflows | Checks workflow and Vercel status | Production release requires Cloudflare access |
+| Backward-compatible D1 and local migrations | Initial schemas | Implemented | worker/migrations/0002_commute.sql, migrations/002.sql, server.ts | T both schemas, U Express, W runtime | Keep the API compatible with schema version 2 |
+| Hosted architecture, deployment and preview | Existing | Deployed | vercel.ts, worker/wrangler.jsonc, .github/workflows | Checks, browser/production.mjs and Vercel status | Live checks cover guest journeys and public API reads |
 | Activity documentation and evaluation | Technical guides | Added | README.md, docs/capstone-implementation.md | Inspection | Automated checks only. No usability study |
-
-The student marketplace, bots, buddy matching, rewards, voice assistant, QR boards and native app remain out of scope. The release procedure and verification responsibilities are in [production.md](production.md#capstone-release).
