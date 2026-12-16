@@ -1,0 +1,15 @@
+name: Production planner
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '42 3 * * *'
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: vars.PLANNER_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          curl -fsS --max-time 25 --retry 2 -H 'Content-Type: application/json' -d '{"probe":true}' https://routemitra-six.vercel.app/api/config | jq -e '.ready and .otp'
