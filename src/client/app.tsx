@@ -13,6 +13,10 @@ import { createRoot } from "react-dom/client";
 import { useState, useEffect, useRef } from "react";
 import {
   Route as Logo,
+  Compass,
+  House,
+  Users,
+  Navigation,
   ArrowUpDown,
   LocateFixed,
   MapPin,
@@ -40,6 +44,12 @@ import "@fontsource-variable/dm-sans";
 import "./style.css";
 const allModes = ["Bus", "Metro", "Walk", "Auto", "Other"];
 
+const tabs = [
+  ["Plan", Compass],
+  ["Dashboard", House],
+  ["Community", Users],
+  ["Trip", Navigation],
+] as const;
 function Picker({ label, p, set, pin, locate, otp }: any) {
   const generation = useRef(0);
   const [items, I] = useState<any[]>([]),
@@ -76,7 +86,7 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
           {label}
           <input
             value={p?.name || ""}
-            placeholder={tr("Address, stop or station")}
+            placeholder={tr("Stop or address")}
             onChange={(e) => set({ name: e.target.value })}
           />
         </label>
@@ -595,14 +605,19 @@ function App() {
         </strong>
         {language}
         <nav>
-          {["Plan", "Dashboard", "Community", "Trip"].map((t) => (
+          {tabs.map(([t, Icon]) => (
             <button key={t} aria-pressed={tab === t} onClick={() => go(t)}>
+              <Icon aria-hidden="true" />
               {tr(t)}
             </button>
           ))}
         </nav>
       </header>
-      <main>
+      <main
+        data-map={
+          !!pin || tab === "Plan" || (tab === "Trip" && !!me.trip && !!active)
+        }
+      >
         <section className="panel" ref={ref}>
           <small className="flag">
             {config.otp
@@ -612,7 +627,7 @@ function App() {
                 : tr("Demo data · simulated trips")}{" "}
             {tr("/ IST")}
           </small>
-          {reminder}
+          {tab !== "Plan" && reminder}
           {msg && (
             <p className="error" role="alert">
               {tr(msg)}
@@ -691,7 +706,7 @@ function App() {
                   ))}
                 </div>
               )}
-              <div className="row">
+              <div className="row timing">
                 <Choice
                   label={tr("Travel time")}
                   items={["Now", "Depart at", "Arrive by"]}
@@ -781,6 +796,7 @@ function App() {
                 {busy ? tr("Finding routes…") : tr("Find routes")}
                 <ArrowRight />
               </button>
+              {reminder}
               <details>
                 <summary>{tr("Ask in plain English")}</summary>
                 <label>
@@ -1056,7 +1072,7 @@ function App() {
                   tr("Daily commute")
                 )}
               </h1>
-              <div className="row">
+              <div className="row shortcuts">
                 <button className="primary" onClick={() => report()}>
                   {tr("Report bus")}
                 </button>
@@ -1073,7 +1089,6 @@ function App() {
                   </button>
                 )}
               </div>
-              <ClassPlan me={me} />
               {me.pref && (
                 <p>
                   {JSON.parse(me.pref.home).name || tr("Saved start")} →{" "}
@@ -1081,21 +1096,14 @@ function App() {
                 </p>
               )}
               {me.pref && (
-                <>
+                <div className="commute-actions">
                   <button className="primary" onClick={() => usual(false)}>
                     {tr("To")} {me.pref.campus}
                   </button>
                   <button onClick={() => usual(true)}>{tr("Back home")}</button>
-                  <button
-                    onClick={async () => {
-                      await api("forget");
-                      await refresh();
-                    }}
-                  >
-                    {tr("Delete commute")}
-                  </button>
-                </>
+                </div>
               )}
+              <ClassPlan me={me} />
               <Settings
                 profile={me.profile}
                 mod={mod}
@@ -1143,6 +1151,7 @@ function App() {
                 {updates}
               </details>
               <button
+                className="primary"
                 disabled={(!homeCandidate && !me.pref) || (!!a?.name && !a.p)}
                 onClick={async () => {
                   await api("save", {
@@ -1155,6 +1164,18 @@ function App() {
               >
                 {tr("Save start, campus & service")}
               </button>
+              {me.pref && (
+                <button
+                  className="remove-commute"
+                  onClick={async () => {
+                    if (!window.confirm(tr("Delete saved commute?"))) return;
+                    await api("forget");
+                    await refresh();
+                  }}
+                >
+                  {tr("Delete commute")}
+                </button>
+              )}
               <Spending
                 journey={journey}
                 budget={me.profile?.budget}
