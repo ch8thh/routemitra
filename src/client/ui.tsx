@@ -1,6 +1,9 @@
+import { transit } from "./transit.ts";
+export const browserPlanner = import.meta.env.VITE_PLANNER === "browser";
 import { useState, useEffect } from "react";
 import { ist, type Route, type Point } from "../shared/core.ts";
 export async function api(k: string, b: unknown = {}) {
+  if (browserPlanner && (k === "search" || k === "plan")) return transit(k, b);
   const res = await fetch("/api/" + k, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -31,8 +34,15 @@ export function Tips({ campus, r, user, mod }: any) {
     [topic, T] = useState("Campus"),
     [body, B] = useState(""),
     [id, I] = useState<number>();
+  const [unavailable, outage] = useState(false);
   async function refresh() {
-    set(await api("tips", { campus }));
+    try {
+      set(await api("tips", { campus }));
+      outage(false);
+    } catch {
+      set([]);
+      outage(true);
+    }
   }
   useEffect(() => {
     void refresh();
@@ -79,7 +89,9 @@ export function Tips({ campus, r, user, mod }: any) {
           <button>{id ? "Save edit" : "Post tip"}</button>
         </form>
       )}
-      {!list.length && <p>No tips yet.</p>}
+      {!list.length && (
+        <p>{unavailable ? "Community tips unavailable." : "No tips yet."}</p>
+      )}
       {[...list]
         .sort((a, b) => relevance(b) - relevance(a))
         .map((t) => (

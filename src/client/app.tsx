@@ -12,8 +12,23 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { CityMap } from "./map.tsx";
-import { api, Choice, time, Trip, Tips, Spending, Shared } from "./ui.tsx";
-import { campuses, compare, parse, type Place, type Route } from "../shared/core.ts";
+import {
+  browserPlanner,
+  api,
+  Choice,
+  time,
+  Trip,
+  Tips,
+  Spending,
+  Shared,
+} from "./ui.tsx";
+import {
+  campuses,
+  compare,
+  parse,
+  type Place,
+  type Route,
+} from "../shared/core.ts";
 import "@fontsource-variable/dm-sans";
 import "./style.css";
 const allModes = ["Bus", "Metro", "Walk", "Auto", "Other"];
@@ -119,13 +134,18 @@ function App() {
       if (
         !config ||
         limited ||
+        config.offline ||
         data.user !== config.user ||
         data.otp !== config.otp
       )
         await refresh(true, data);
       setLimited(false);
     } catch {
-      setLimited(true);
+      if (browserPlanner) {
+        if (!config || config.user || !config.offline)
+          await refresh(false, { otp: true, ready: true, offline: true });
+        setLimited(false);
+      } else setLimited(true);
     } finally {
       checking.current = false;
     }
@@ -192,7 +212,7 @@ function App() {
     const error = (e: PromiseRejectionEvent) => {
       E(e.reason.message);
       B(false);
-      if (!navigator.onLine) setLimited(true);
+      if (!browserPlanner && !navigator.onLine) setLimited(true);
     };
     window.addEventListener("unhandledrejection", error);
     void check();
@@ -204,9 +224,11 @@ function App() {
     Z(null);
     if (service.every((s) => s.trim())) {
       const load = () =>
-        api("evidence", { service }).then((v) => {
-          if (on) Z(v);
-        });
+        api("evidence", { service })
+          .catch(() => null)
+          .then((v) => {
+            if (on) Z(v);
+          });
       const debounce = setTimeout(load, 400);
       const t = setInterval(load, 60000);
       return () => {
@@ -281,7 +303,9 @@ function App() {
   const ranked = compare(routes || [], budget, modes, order);
   const r = ranked[selected]?.r;
   const mapped = routes?.find((v) => v.legs === r?.legs);
-  const account = (
+  const account = config.offline ? (
+    <p role="status">Account services unavailable. You can still plan trips.</p>
+  ) : (
     <form
       onSubmit={async (e) => {
         e.preventDefault();
@@ -504,22 +528,27 @@ function App() {
                   <SlidersHorizontal /> Modes & preferences
                 </summary>
                 <div className="row">
-                  {allModes.map((m) => (
-                    <button
-                      key={m}
-                      aria-pressed={modes.includes(m)}
-                      onClick={() => {
-                        clear();
-                        U(
-                          modes.includes(m)
-                            ? modes.filter((v) => v !== m)
-                            : [...modes, m],
-                        );
-                      }}
-                    >
-                      {m}
-                    </button>
-                  ))}
+                  {allModes
+                    .filter(
+                      (m) =>
+                        !browserPlanner || ["Walk", "Metro", "Bus"].includes(m),
+                    )
+                    .map((m) => (
+                      <button
+                        key={m}
+                        aria-pressed={modes.includes(m)}
+                        onClick={() => {
+                          clear();
+                          U(
+                            modes.includes(m)
+                              ? modes.filter((v) => v !== m)
+                              : [...modes, m],
+                          );
+                        }}
+                      >
+                        {m}
+                      </button>
+                    ))}
                 </div>
                 <Choice
                   label="Sort by"
@@ -580,6 +609,12 @@ function App() {
                   Fill form
                 </button>
               </details>
+              {browserPlanner && (
+                <p>
+                  Scheduled trips within six hours · up to three transfers.
+                  Walking links are approximate and may cross barriers.
+                </p>
+              )}
               {routes && (
                 <section id="results">
                   {config.otp && (
@@ -678,10 +713,12 @@ function App() {
             <>
               <h1>Privacy</h1>
               <p>
-                Search and trip coordinates go to our server and in Google mode
-                to Google. Address searches in open mode go to Nominatim. Open
-                and demo tiles reveal the map area to OpenStreetMap. We store
-                account email, password hash, sessions, saved places, spending,
+                {browserPlanner
+                  ? "Schedule searches run on this device."
+                  : "Search and trip coordinates go to our server and in Google mode to Google."}{" "}
+                Address searches in open mode go to Nominatim. Open and demo
+                tiles reveal the map area to OpenStreetMap. We store account
+                email, password hash, sessions, saved places, spending,
                 community activity and trip status. Reports are pruned on new
                 submissions after seven days. Tips are public. GPS sharing
                 stores the latest point until revoked or cleared. Anyone with
