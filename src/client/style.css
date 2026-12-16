@@ -918,6 +918,10 @@ nav svg {
   .field label {
     min-width: 0;
   }
+  .field input::placeholder {
+    color: #52617a;
+    opacity: 1;
+  }
   .field .row button {
     color: var(--blue);
   }
