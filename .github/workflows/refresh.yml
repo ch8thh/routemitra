@@ -1,0 +1,38 @@
+name: Publish Bengaluru timetables
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 21 * * *'
+permissions:
+  contents: write
+concurrency: bengaluru-timetables
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - name: Compare published schedules
+        run: ROUTEMITRA_DATA="$RUNNER_TEMP/data" python3 deploy/feeds.py public/transit/manifest.json
+      - name: Build and verify replacement
+        run: |
+          test -f "$RUNNER_TEMP/data/manifest.json" || exit 0
+          python3 deploy/pack.py "$RUNNER_TEMP/data" "$RUNNER_TEMP/transit"
+          cp "$RUNNER_TEMP/data/manifest.json" "$RUNNER_TEMP/transit/"
+          mv public/transit "$RUNNER_TEMP/previous"
+          mv "$RUNNER_TEMP/transit" public/transit
+          npm ci
+          VITE_PLANNER=browser npm run check
+          npx playwright install chromium
+          npx vite preview --port 4182 &
+          sleep 3
+          CHROME=$(node -p "require('playwright').chromium.executablePath()") BASE_URL=http://localhost:4182 npm run otp:test
+          git config user.name github-actions[bot]
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/transit
+          git commit -m "Refresh Bengaluru schedules, shapes and fare tables"
+          git push origin HEAD:main
