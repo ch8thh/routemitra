@@ -1,3 +1,9 @@
+import {
+  keyOf,
+  arrivalText,
+  clock as busClock,
+  type Board,
+} from "../shared/arrivals.ts";
 import { useId, type ReactNode } from "react";
 import {
   Bus,
@@ -54,11 +60,13 @@ function segments(legs: Leg[]) {
   return result;
 }
 function Timeline({
+  arrivals,
   route,
   from,
   to,
   google,
 }: {
+  arrivals?: Board;
   route: Route;
   from: string;
   to: string;
@@ -97,6 +105,7 @@ function Timeline({
             ride && steps.slice(0, i).some((x) => x.mode !== "Walk");
           const target = steps[i + 1]?.from || to;
           const report = l.community;
+          const live = arrivals?.[keyOf(l)];
           const service = l.mode === "Bus" ? "bus " + l.line : l.line;
           return (
             <li
@@ -130,8 +139,22 @@ function Timeline({
                   )}
                 </b>
                 {l.alerts?.map((alert, i) => (
-                  <p key={i}><strong>Reclaim service notice</strong> · {alert}</p>
+                  <p key={i}>
+                    <strong>Reclaim service notice</strong> · {alert}
+                  </p>
                 ))}
+                {live?.at && (live.board || live.exit || live.warning) && (
+                  <p className="prediction">
+                    {live.warning ||
+                      (live.extra ? "Additional bus · " : "") +
+                        "Reclaim prediction" +
+                        (live.board ? " · Board " + busClock(live.board) : "") +
+                        (live.exit
+                          ? " · Get off " + busClock(live.exit)
+                          : "")}{" "}
+                    · Updated {busClock(live.at)}
+                  </p>
+                )}
                 {l.head && <p>Toward {l.head}</p>}
                 <p>
                   {minutes(l.end - l.start)}
@@ -224,6 +247,7 @@ function Timeline({
 }
 
 type Props = {
+  arrivals?: Board;
   options: { r: Route; labels: string }[];
   selected: number;
   open: boolean;
@@ -234,6 +258,7 @@ type Props = {
   children?: ReactNode;
 };
 export function JourneyOptions({
+  arrivals,
   options,
   selected,
   open,
@@ -290,6 +315,28 @@ export function JourneyOptions({
                   );
                 })}
               </span>
+              {r.legs.map((leg, n) => {
+                if (!["Bus", "Metro"].includes(leg.mode) || !leg.trip)
+                  return null;
+                const live = arrivals?.[keyOf(leg)];
+                return (
+                  <span key={n} className="arrival">
+                    <span
+                      className={
+                        live?.board || live?.warning ? "prediction" : ""
+                      }
+                    >
+                      {arrivalText(leg, live)}
+                    </span>
+                    {live?.board && (
+                      <small>
+                        {live.extra ? leg.line + " · " : ""}Scheduled{" "}
+                        {busClock(leg.start)} · Updated {busClock(live.at!)}
+                      </small>
+                    )}
+                  </span>
+                );
+              })}
               <span className="metrics">
                 {ist(r.start).slice(11)} – {ist(r.end).slice(11)}
                 {ist(r.start).slice(0, 10) !== ist(r.end).slice(0, 10)
@@ -306,7 +353,13 @@ export function JourneyOptions({
             <div id={id + i} hidden={!expanded}>
               {expanded && (
                 <article className="journey-body">
-                  <Timeline route={r} from={from} to={to} google={google} />
+                  <Timeline
+                    arrivals={arrivals}
+                    route={r}
+                    from={from}
+                    to={to}
+                    google={google}
+                  />
                   {children}
                 </article>
               )}

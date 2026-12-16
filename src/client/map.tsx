@@ -1,3 +1,4 @@
+import { keyOf, arrivalText, clock, type Board } from "../shared/arrivals.ts";
 import { routeColor } from "./Journey.tsx";
 import { useEffect, useRef, useState } from "react";
 import { api, time } from "./ui.tsx";
@@ -8,6 +9,7 @@ import type { Point, Place, Route } from "../shared/core.ts";
 let sdk: Promise<void>;
 // Fixed crosshair and confirmation interaction adapted from kokonutd's Location Picker on 21st.
 export function CityMap({
+  arrivals,
   a,
   b,
   r,
@@ -15,6 +17,7 @@ export function CityMap({
   picking,
   pick,
 }: {
+  arrivals?: Board;
   a?: Place;
   b?: Place;
   r?: Route;
@@ -22,6 +25,8 @@ export function CityMap({
   picking: string;
   pick: (p?: Point) => void;
 }) {
+  const leaflet = useRef<L.Map | null>(null);
+  const focus = useRef<(() => void) | null>(null);
   const base = useRef<google.maps.Map | undefined>(undefined);
   const div = useRef<HTMLDivElement>(null),
     center = useRef<Point>([13, 77.59]);
@@ -123,6 +128,7 @@ export function CityMap({
           zoomAnimation: false,
           fadeAnimation: false,
         }).setView(pts[0] || center.current, 13);
+        leaflet.current = map;
         dispose = () => map.remove();
         L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
           attribution:
@@ -201,9 +207,10 @@ export function CityMap({
                   .addTo(map);
           }
           const layer = L.layerGroup().addTo(map);
-          const ids = !config.otp
-            ? []
-            : rides.filter((l) => l.mode === "Bus").map((l) => l.trip);
+          const ids =
+            !config.otp || rides.some((l) => l.tracking)
+              ? []
+              : rides.filter((l) => l.mode === "Bus").map((l) => l.trip);
           const update = async () => {
             const fixes = await api("positions", { ids }).catch(() => []);
             if (cancel) return;
@@ -259,13 +266,99 @@ export function CityMap({
     draw().catch(() => set("Map unavailable · use text search"));
     return () => {
       cancel = true;
+      leaflet.current = null;
       dispose();
     };
   }, [a, b, r, config]);
+  const autoFit = useRef<Route | undefined>(undefined);
+  useEffect(() => {
+    const map = leaflet.current;
+    if (!map || !r || !arrivals) return;
+    const buses = r.legs.filter((l) => l.tracking);
+    if (!buses.length) return;
+    const layer = L.layerGroup().addTo(map);
+    const points: Point[] = [];
+    const tracked: L.Marker[] = [];
+    for (const leg of buses) {
+      const live = arrivals[keyOf(leg)];
+      if (!live?.gps || !live.fix) continue;
+      points.push(live.gps);
+      const label = document.createElement("span");
+      label.textContent = "🚌 " + (live.extra ? "Other " : "") + leg.line;
+      const description =
+        arrivalText(leg, live) +
+        " · GPS " +
+        clock(live.fix) +
+        (live.exit ? " · Get off " + clock(live.exit) : "");
+      const popup = document.createElement("div");
+      popup.textContent = description;
+      tracked.push(
+        L.marker(live.gps, {
+          title: description,
+          alt: description,
+          zIndexOffset: 900,
+          icon: L.divIcon({
+            className: "bus-fix",
+            html: label,
+            iconSize: [44, 44],
+          }),
+        })
+          .bindPopup(popup)
+          .addTo(layer),
+      );
+    }
+    const bounds = r.legs.flatMap((l) => l.path).concat(points);
+    if (points.length) {
+      const fit = () =>
+        map.fitBounds(bounds, {
+          padding: [40, 50],
+          maxZoom: 16,
+          animate: false,
+        });
+      focus.current = () => {
+        if (tracked.length === 1) {
+          map.setView(points[0], Math.max(14, map.getZoom()), {
+            animate: false,
+          });
+          tracked[0].openPopup();
+        } else fit();
+      };
+      if (autoFit.current !== r) {
+        autoFit.current = r;
+        fit();
+      }
+      status(
+        "Show " +
+          points.length +
+          " live bus" +
+          (points.length === 1 ? "" : "es"),
+      );
+    } else {
+      focus.current = null;
+      status(
+        buses.some((l) => l.start <= Date.now() + 5400000)
+          ? "No recent bus GPS"
+          : "GPS closer to departure",
+      );
+    }
+    return () => {
+      layer.clearLayers();
+      if (map.hasLayer(layer)) map.removeLayer(layer);
+      focus.current = null;
+    };
+  }, [arrivals, r, a, b, config]);
   return (
     <aside aria-label="Bengaluru map">
       <div ref={div} className="map" />
-      {tracking && !picking && <small className="gps">{tracking}</small>}
+      {tracking &&
+        !picking &&
+        (tracking.startsWith("Show ") ? (
+          <button className="gps" onClick={() => focus.current?.()}>
+            {tracking}
+          </button>
+        ) : (
+          <small className="gps">{tracking}</small>
+        ))}
       {error && <small className="warning">{error}</small>}
       {picking && (
         <>
