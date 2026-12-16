@@ -1,3 +1,4 @@
+import { SignIn } from "./SignIn.tsx";
 import { BuildNotice } from "./BuildNotice.tsx";
 import { JourneyOptions } from "./Journey.tsx";
 import { Saved } from "./Saved.tsx";
@@ -115,6 +116,7 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
   );
 }
 function App() {
+  const [guest, setGuest] = useState(false);
   const [config, C] = useState<any>();
   const [limited, setLimited] = useState(false);
   const checking = useRef(false);
@@ -324,33 +326,14 @@ function App() {
   const account = config.offline ? (
     <p role="status">Account services unavailable. You can still plan trips.</p>
   ) : (
-    <form
-      onSubmit={async (e) => {
-        e.preventDefault();
-        const data = new FormData(e.currentTarget);
-        await api(
-          (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ||
-            "login",
-          Object.fromEntries(data),
-        );
-        await refresh(true);
-      }}
-    >
-      <h2>Student account</h2>
-      <label>
-        Email
-        <input required type="email" name="email" />
-      </label>
-      <label>
-        Password · 10+ characters
-        <input required type="password" name="password" minLength={10} />
-      </label>
-      <button className="primary" value="login">
-        Sign in
-      </button>
-      <button value="register">Register</button>
-    </form>
+    <SignIn done={() => refresh(true)} />
   );
+  if (!user && !guest && !config.offline)
+    return (
+      <main className="entry">
+        <SignIn done={() => refresh(true)} guest={() => setGuest(true)} />
+      </main>
+    );
   const updates = (
     <section>
       <h2>BMTC arrivals</h2>

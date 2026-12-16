@@ -170,13 +170,17 @@ export default {
         run,
         send,
         fail,
-        setCookie: (value) =>
+        setCookie: (value, options) =>
           headers.set(
             "Set-Cookie",
             "mitra=" +
               value +
-              "; Path=/; HttpOnly; SameSite=Strict; Secure; Max-Age=" +
-              (value ? 604800 : 0),
+              "; Path=/; HttpOnly; SameSite=Strict; Secure" +
+              (!value
+                ? "; Max-Age=0"
+                : options?.maxAge
+                  ? "; Max-Age=" + options.maxAge / 1000
+                  : ""),
           ),
         derive: async (password, salt) => {
           const seed = createHmac("sha256", env.PEPPER)

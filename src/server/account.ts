@@ -80,6 +80,8 @@ export async function account({
       ),
     );
   if (k === "login" || k === "register") {
+    const remember = z.boolean().default(false).parse(b.remember);
+    const ttl = (remember ? 30 : 1) * 86400000;
     const email = z.email().max(200).parse(clean(b.email)),
       password = z.string().min(10).max(128).parse(b.password);
     let u = await get("select * from users where email=?", email);
@@ -108,13 +110,13 @@ export async function account({
       "insert into sessions values(?,?,?)",
       digest(key),
       u.id,
-      now + 604800000,
+      now + ttl,
     );
     setCookie(key, {
       httpOnly: true,
       sameSite: "strict",
       secure,
-      maxAge: 604800000,
+      ...(remember ? { maxAge: ttl } : {}),
     });
     return send();
   }

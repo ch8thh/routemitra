@@ -12,6 +12,9 @@ try {
     await page.goto(process.env.BASE_URL || "http://127.0.0.1:3000", {
       waitUntil: "domcontentloaded",
     });
+    const guest = page.getByRole("button", { name: "Continue as guest" });
+    await guest.or(page.locator(".flag")).first().waitFor();
+    if (await guest.isVisible()) await guest.click();
     await page.locator(".flag").filter({ hasText: "Reclaim" }).waitFor();
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();
