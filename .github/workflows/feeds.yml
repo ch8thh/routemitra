@@ -1,0 +1,23 @@
+name: Bengaluru feed validation
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 20 * * 1'
+  push:
+    branches: [main]
+    paths: ['deploy/feeds.py', '.github/workflows/feeds.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: ROUTEMITRA_DATA="$RUNNER_TEMP/feeds" python3 deploy/feeds.py
+      - run: |
+          for url in https://maps.reclaim.city/bengaluru/rt/{vehicle_positions,trip_updates}.pb https://metro.reclaim.city/rt/bengaluru/service_alerts.pb; do
+            curl -fsSL --max-time 30 --retry 2 "$url" -o "$RUNNER_TEMP/live.pb" && wc -c "$RUNNER_TEMP/live.pb" || echo "::warning::Unavailable $url"
+          done
