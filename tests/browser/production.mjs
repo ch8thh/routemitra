@@ -25,8 +25,12 @@ try {
   assert.ok(
     Array.isArray(evidence.reports) && Number.isInteger(evidence.count),
   );
+  const alerts = await post("alerts", { campus: "MSRIT" });
+  assert.ok(Array.isArray(alerts));
+  const feedbacks = await post("feedbacks", { campus: "MSRIT" });
+  assert.ok(Array.isArray(feedbacks.summaries) && Array.isArray(feedbacks.items));
   console.log(
-    "Production API passed configuration, private access, community tips and bus evidence",
+    "Production API passed configuration, private access, community tips, feedback, road alerts and bus evidence",
   );
   await page.goto(base, { waitUntil: "domcontentloaded" });
   const click = (name) =>
@@ -37,10 +41,12 @@ try {
   await page.getByText("ಪ್ರಯಾಣ ಯೋಜಿಸಿ", { exact: true }).waitFor();
   await click("English");
   await click("Community");
+  await page.getByRole("tab", { name: "Live updates", exact: true }).click();
+  await page.getByRole("button", { name: "One bus", exact: true }).click();
   await page
     .getByRole("heading", { name: "Report bus", exact: true })
     .waitFor();
-  await page.getByText("Sign in to report a bus.").waitFor();
+  await page.getByText("Sign in from Profile to report a bus.").waitFor();
   assert.deepEqual(errors, []);
   console.log(
     "Production Kannada persistence, English switch and guest reporting access passed",
