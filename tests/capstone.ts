@@ -4,33 +4,61 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import worker from "../worker/index.ts";
 import {
+  autoFare,
   campuses,
+  DELAY_TTL_MS,
   parse,
   evidence,
   spending,
   nextClass,
   ist,
   distance,
+  matchAlertsToRoute,
+  matchCampuses,
+  routeKeyOf,
+  summarizeFeedback,
 } from "../src/shared/core.ts";
 test("incremental migration preserves legacy reports in both schemas", () => {
   for (const files of [
-    ["migrations/001.sql", "migrations/002.sql"],
-    ["worker/migrations/0001_schema.sql", "worker/migrations/0002_commute.sql"],
+    [
+      "migrations/001.sql",
+      "migrations/002.sql",
+      "migrations/003.sql",
+      "migrations/004.sql",
+    ],
+    [
+      "worker/migrations/0001_schema.sql",
+      "worker/migrations/0002_commute.sql",
+      "worker/migrations/0003_feedback.sql",
+      "worker/migrations/0004_alerts.sql",
+    ],
   ]) {
     const db = new DatabaseSync(":memory:");
     db.exec(readFileSync(files[0], "utf8"));
     db.exec("insert into arrivals values(1,'legacy',123)");
     db.exec(readFileSync(files[1], "utf8"));
+    db.exec(readFileSync(files[2], "utf8"));
+    db.exec(readFileSync(files[3], "utf8"));
     assert.equal(
       db.prepare("select kind from arrivals").get()?.kind,
       "Arrived",
     );
+    assert.equal(
+      db.prepare("select count(*) as n from feedback").get()?.n,
+      0,
+    );
+    assert.equal(db.prepare("select count(*) as n from alerts").get()?.n, 0);
     db.close();
   }
 });
 test("Worker with SQLite D1 adapter verifies session, reports, moderation, verification, sharing and trip expenses", async () => {
   const db = new DatabaseSync(":memory:");
-  for (const file of ["0001_schema", "0002_commute"])
+  for (const file of [
+    "0001_schema",
+    "0002_commute",
+    "0003_feedback",
+    "0004_alerts",
+  ])
     db.exec(readFileSync("worker/migrations/" + file + ".sql", "utf8"));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
@@ -271,7 +299,20 @@ test("OSRM response geometry, auto timing, fare exclusions and connection checks
   const direct = connect(undefined, 0, leg, 500000, true);
   assert.equal(direct.start, 400000);
   assert.equal(direct.fare, undefined);
+  assert.equal(direct.estimatedFare?.fare, 36);
   assert.equal(compare([direct], "60", ["Auto"], "").length, 0);
+  // Official Bengaluru RTA meter fare (Aug 2025): ₹36 first 2 km, ₹18/km after, 1.5× night (22:00–05:00 IST).
+  const dayIst = Date.parse("2026-12-22T14:00:00+05:30");
+  const nightIst = Date.parse("2026-12-22T22:30:00+05:30");
+  assert.deepEqual(autoFare(1200, dayIst), { fare: 36, night: false });
+  assert.deepEqual(autoFare(2000, dayIst), { fare: 36, night: false });
+  assert.deepEqual(autoFare(4500, dayIst), { fare: 81, night: false });
+  assert.deepEqual(autoFare(4500, nightIst), { fare: 122, night: true });
+  assert.deepEqual(autoFare(2000, Date.parse("2026-12-22T05:00:00+05:30")), {
+    fare: 36,
+    night: false,
+  });
+  assert.equal(autoFare(0, dayIst), undefined);
   for (const mode of ["Metro", "Bus"]) {
     const ride = { ...leg, mode, start: 150000, end: 250000 };
     const walk = { ...leg, mode: "Walk" };
@@ -340,4 +381,503 @@ test("monthly savings counts metro card charges on every ride", () => {
   assert.equal(savings(5000, 2, 2000, 22, 2, true)?.saved, 22000);
   assert.equal(savings(0, 0, 2000, 22, 2, true), undefined);
   assert.equal(savings(5000, 2, 2000, 32, 2, true), undefined);
+});
+
+test("post-journey route feedback enforces profile, arrived trip ownership, uniqueness, rate limits and public privacy", async () => {
+  const db = new DatabaseSync(":memory:");
+  for (const file of [
+    "0001_schema",
+    "0002_commute",
+    "0003_feedback",
+    "0004_alerts",
+  ])
+    db.exec(readFileSync("worker/migrations/" + file + ".sql", "utf8"));
+  const limit = { limit: async () => ({ success: true }) };
+  const env = {
+    GENERAL: limit,
+    AUTH: limit,
+    WRITE: limit,
+    PEPPER: "test",
+    DB: {
+      prepare: (q: string) => ({
+        bind: (...p: any[]) => ({
+          first: () => db.prepare(q).get(...p),
+          all: () => ({ results: db.prepare(q).all(...p) }),
+          run: () => ({
+            meta: { last_row_id: db.prepare(q).run(...p).lastInsertRowid },
+          }),
+        }),
+      }),
+    },
+  };
+  let cookie = "";
+  async function post(k: string, b: any = {}, status = 200) {
+    const res = (await worker.fetch(
+      new Request("https://example.org/api/" + k, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie },
+        body: JSON.stringify(b),
+      }),
+      env,
+    )) as Response;
+    cookie = res.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+    const data = await res.json();
+    assert.equal(res.status, status, k + " " + JSON.stringify(data));
+    return data;
+  }
+  const legs = [
+    { mode: "Bus", line: "500D", from: "Indiranagar", to: "Majestic" },
+    { mode: "Metro", line: "Green Line", from: "Majestic", to: "Yeshwanthpur" },
+  ];
+  const basePayload = {
+    campus: "MSRIT",
+    legs,
+    affected: [0],
+    rating: 5,
+    verdict: "Recommend",
+    tags: ["On time"],
+    note: "Smooth morning ride",
+    authorName: "Spoofed",
+    authorYear: 5,
+  };
+  // Guest cannot submit feedback.
+  await post("feedback", { ...basePayload, journey: 1 }, 401);
+
+  // Register user 1 (no profile yet).
+  await post("register", {
+    email: "alice@example.org",
+    password: "test-pass-1234",
+  });
+  const aliceCookie = cookie;
+  const activeTrip = await post("start");
+  // Missing profile rejected even with arrived trip.
+  await post("arrive", activeTrip);
+  await post("feedback", { ...basePayload, journey: activeTrip.id }, 400);
+
+  // Save profile with publish=false — feedback MUST still work and expose name + year only!
+  await post("profile", {
+    name: "Asha",
+    branch: "ISE",
+    year: 3,
+    publish: false,
+    review: false,
+    modes: ["Bus", "Metro", "Walk"],
+    classes: Array(7).fill(""),
+    buffer: 15,
+    evening: "20:00",
+  });
+
+  // Invalid / nonexistent / ended trips rejected.
+  await post("feedback", { ...basePayload, journey: 999 }, 400);
+  const ongoing = await post("start");
+  await post("feedback", { ...basePayload, journey: ongoing.id }, 400);
+  await post("end", ongoing);
+  await post("feedback", { ...basePayload, journey: ongoing.id }, 400);
+
+  // Pending arrived trip shows in me.
+  assert.equal((await post("me")).pendingFeedback[0].id, activeTrip.id);
+
+  // Valid arrived trip succeeds, ignoring spoofed author fields.
+  const created = await post("feedback", {
+    ...basePayload,
+    journey: activeTrip.id,
+  });
+  assert.equal(created.summary.riders, 1);
+
+  // Duplicate submission for same journey rejected with 409.
+  await post("feedback", { ...basePayload, journey: activeTrip.id }, 409);
+
+  // Rate limit: second trip within 60s rejected with 429.
+  const trip2 = await post("start");
+  await post("arrive", trip2);
+  await post("feedback", { ...basePayload, journey: trip2.id }, 429);
+
+  // Move timestamp back 61s and verify daily cap of 10.
+  db.exec("update feedback set at=at-61000");
+  await post("feedback", { ...basePayload, journey: trip2.id }, 200);
+  for (let i = 0; i < 8; i++) {
+    db.exec("update feedback set at=at-61000");
+    const t = await post("start");
+    await post("arrive", t);
+    await post("feedback", { ...basePayload, journey: t.id }, 200);
+  }
+  db.exec("update feedback set at=at-61000");
+  const trip11 = await post("start");
+  await post("arrive", trip11);
+  await post("feedback", { ...basePayload, journey: trip11.id }, 429);
+
+  // User 2 cannot submit feedback referencing User 1's arrived trip.
+  await post("register", {
+    email: "bob@example.org",
+    password: "test-pass-1234",
+  });
+  await post("profile", {
+    name: "Bharath",
+    branch: "ECE",
+    year: 2,
+    publish: false,
+    review: false,
+    modes: ["Bus", "Walk"],
+    classes: Array(7).fill(""),
+    buffer: 15,
+    evening: "20:00",
+  });
+  await post("feedback", { ...basePayload, journey: activeTrip.id }, 400);
+
+  // Guest reads public feedback and rankings without cookies.
+  cookie = "";
+  const list = await post("feedbacks", { campus: "MSRIT" });
+  assert.equal(list.items.length, 10);
+  assert.deepEqual(list.items[0].author, { name: "Asha", year: 3 });
+  assert.equal(list.items[0].user, undefined);
+  assert.equal(list.items[0].email, undefined);
+  assert.equal(list.items[0].author.branch, undefined);
+  // One account submitting 10 trips counts as 1 effective rider!
+  assert.equal(list.summaries[0].riders, 1);
+  assert.equal(list.summaries[0].reports, 10);
+  assert.equal(list.summaries[0].status, "Early feedback");
+  assert.ok(Math.abs(list.summaries[0].minutesDelta) <= 1.5);
+
+  const key = routeKeyOf(legs);
+  const rankings = await post("rankings", { campus: "MSRIT", routeKeys: [key] });
+  assert.equal(rankings[key].riders, 1);
+
+  // Verify Alice sees her own feedbackCount.
+  cookie = aliceCookie;
+  assert.equal((await post("me")).feedbackCount, 10);
+  db.close();
+});
+
+test("Bayesian route feedback ranking handles sparse, dominant, negative, stale and conflicting reports", () => {
+  const now = Date.parse("2026-12-22T12:00:00+05:30");
+  const legA: Leg = {
+    mode: "Bus",
+    line: "276",
+    from: "Majestic",
+    to: "MSRIT",
+    head: "Vidyaranyapura",
+    start: now,
+    end: now + 30 * 60000,
+    path: [],
+    meters: 5000,
+  };
+  const legB: Leg = {
+    ...legA,
+    line: "500D",
+    end: now + 34 * 60000,
+  };
+  const routeA = route([legA], 25, now, "test");
+  const routeB = route([legB], 25, now, "test");
+  const keyA = routeKeyOf([legA]);
+  const keyB = routeKeyOf([legB]);
+
+  // 1. Single glowing review on slower route B must NOT flip a 4-min lead.
+  routeB.feedback = summarizeFeedback(
+    keyB,
+    [{ user: 1, rating: 5, verdict: "Recommend", at: now }],
+    now,
+  );
+  assert.equal(routeB.feedback.status, "Early feedback");
+  assert.ok(Math.abs(routeB.feedback.minutesDelta) <= 1.5);
+  assert.equal(
+    compare([routeA, routeB], "", ["Bus"], "Recommended")[0].r,
+    routeA,
+  );
+  assert.equal(
+    compare([routeA, routeB], "", ["Bus"], "Recommended").some((x) =>
+      x.labels.includes("Community pick"),
+    ),
+    false,
+  );
+
+  // 2. Five distinct students recommending route B flips ranking in Recommended order,
+  // while Quickest preserves timetable duration.
+  routeB.feedback = summarizeFeedback(
+    keyB,
+    [1, 2, 3, 4, 5].map((u) => ({
+      user: u,
+      rating: 5,
+      verdict: "Recommend",
+      at: now - 3600000,
+    })),
+    now,
+  );
+  assert.equal(routeB.feedback.status, "Preferred by students");
+  const recommended = compare([routeA, routeB], "", ["Bus"], "Recommended");
+  assert.equal(recommended[0].r, routeB);
+  assert.match(recommended[0].labels, /Community pick/);
+  assert.equal(recommended[1].labels, "Fastest · Cheapest");
+  assert.equal(compare([routeA, routeB], "", ["Bus"], "Quickest")[0].r, routeA);
+
+  // 3. Five distinct students avoiding route A penalizes it behind unrated route B.
+  routeA.feedback = summarizeFeedback(
+    keyA,
+    [11, 12, 13, 14, 15].map((u) => ({
+      user: u,
+      rating: 1,
+      verdict: "Avoid",
+      at: now,
+    })),
+    now,
+  );
+  routeB.feedback = undefined;
+  assert.equal(routeA.feedback.status, "Caution advised");
+  assert.ok(routeA.feedback.minutesDelta > 5);
+  assert.equal(
+    compare([routeA, routeB], "", ["Bus"], "Recommended")[0].r,
+    routeB,
+  );
+
+  // 4. Conflicting reports are damped and marked Mixed reports, never Community pick.
+  const mixed = summarizeFeedback(
+    keyB,
+    [
+      ...[1, 2, 3].map((u) => ({
+        user: u,
+        rating: 5,
+        verdict: "Recommend" as const,
+        at: now,
+      })),
+      ...[4, 5, 6].map((u) => ({
+        user: u,
+        rating: 1,
+        verdict: "Avoid" as const,
+        at: now,
+      })),
+    ],
+    now,
+  );
+  assert.equal(mixed.conflicting, true);
+  assert.equal(mixed.status, "Mixed reports");
+  assert.equal(mixed.minutesDelta, 0);
+
+  // 5. Reports older than 180 days are excluded.
+  const stale = summarizeFeedback(
+    keyB,
+    [{ user: 1, rating: 5, verdict: "Recommend", at: now - 181 * 86400000 }],
+    now,
+  );
+  assert.equal(stale.reports, 0);
+  assert.equal(stale.status, "No feedback");
+});
+
+test("road alerts auto-expire after 25 min, match routes passing nearby (not Metro), and clear via rider confirmation", async () => {
+  const db = new DatabaseSync(":memory:");
+  for (const file of [
+    "0001_schema",
+    "0002_commute",
+    "0003_feedback",
+    "0004_alerts",
+  ])
+    db.exec(readFileSync("worker/migrations/" + file + ".sql", "utf8"));
+  const limit = { limit: async () => ({ success: true }) };
+  const env = {
+    GENERAL: limit,
+    AUTH: limit,
+    WRITE: limit,
+    PEPPER: "test",
+    DB: {
+      prepare: (q: string) => ({
+        bind: (...p: any[]) => ({
+          first: () => db.prepare(q).get(...p),
+          all: () => ({ results: db.prepare(q).all(...p) }),
+          run: () => ({
+            meta: { last_row_id: db.prepare(q).run(...p).lastInsertRowid },
+          }),
+        }),
+      }),
+    },
+  };
+  let cookie = "";
+  async function post(k: string, b: any = {}, status = 200) {
+    const res = (await worker.fetch(
+      new Request("https://example.org/api/" + k, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie },
+        body: JSON.stringify(b),
+      }),
+      env,
+    )) as Response;
+    cookie = res.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+    const data = await res.json();
+    assert.equal(res.status, status, k + " " + JSON.stringify(data));
+    return data;
+  }
+  const belCircle: [number, number] = [13.0285, 77.5542];
+  await post(
+    "alert",
+    { campus: "MSRIT", place: "BEL Circle", p: belCircle, kind: "Accident" },
+    401,
+  );
+  await post("register", {
+    email: "r1@example.org",
+    password: "test-pass-1234",
+  });
+  const created = await post("alert", {
+    campus: "MSRIT",
+    place: "BEL Circle",
+    p: belCircle,
+    kind: "Accident",
+    delay: 15,
+    note: "Left lane blocked near signal",
+  });
+  assert.equal(created.stillCount, 1);
+  assert.equal(created.expiresAt - created.createdAt, DELAY_TTL_MS);
+  await post(
+    "alert",
+    { campus: "MSRIT", place: "BEL Circle", p: belCircle, kind: "Accident" },
+    429,
+  );
+
+  const rider1Cookie = cookie;
+  cookie = "";
+  const list = await post("alerts", { campus: "MSRIT" });
+  assert.equal(list.length, 1);
+  assert.equal(list[0].user, undefined);
+  assert.equal(list[0].email, undefined);
+
+  const now = Date.now();
+  const busRoute = route(
+    [
+      {
+        mode: "Bus",
+        line: "500D",
+        from: "Yeshwanthpur",
+        to: "MSRIT",
+        head: "MSRIT",
+        start: now,
+        end: now + 600000,
+        path: [
+          [13.024, 77.549],
+          [13.033, 77.56],
+        ],
+        meters: 1800,
+      },
+    ],
+    15,
+    now,
+    "test",
+  );
+  const metroRoute = route(
+    [
+      {
+        mode: "Metro",
+        line: "Green Line",
+        from: "Yeshwanthpur",
+        to: "Sandal Soap Factory",
+        head: "Silk Institute",
+        start: now,
+        end: now + 300000,
+        path: [
+          [13.024, 77.549],
+          [13.033, 77.56],
+        ],
+        meters: 1500,
+      },
+    ],
+    20,
+    now,
+    "test",
+  );
+  assert.equal(matchAlertsToRoute(busRoute, list, now).length, 1);
+  assert.equal(matchAlertsToRoute(busRoute, list, now)[0].legs[0], "Bus 500D");
+  assert.equal(matchAlertsToRoute(metroRoute, list, now).length, 0);
+  assert.equal(
+    matchAlertsToRoute(busRoute, list, now + DELAY_TTL_MS + 1000).length,
+    0,
+  );
+
+  await post("register", {
+    email: "r2@example.org",
+    password: "test-pass-1234",
+  });
+  const c1 = await post("alertcheck", { id: created.id, vote: "cleared" });
+  assert.equal(c1.status, "active");
+  assert.equal(c1.clearedCount, 1);
+
+  await post("register", {
+    email: "r3@example.org",
+    password: "test-pass-1234",
+  });
+  const c2 = await post("alertcheck", { id: created.id, vote: "cleared" });
+  assert.equal(c2.status, "cleared");
+  assert.equal((await post("alerts", { campus: "MSRIT" })).length, 0);
+
+  cookie = rider1Cookie;
+  await post("alertcheck", { id: created.id, vote: "still" }, 400);
+
+  const freshDelays = [
+    { user: 1, at: now - 20 * 60000, kind: "Delayed", delay: 12 },
+    { user: 2, at: now - 5 * 60000, kind: "Delayed", delay: 12 },
+  ];
+  const staleDelays = [1, 2].map((u) => ({
+    user: u,
+    at: now - (DELAY_TTL_MS + 60000),
+    kind: "Delayed",
+    delay: 12,
+  }));
+  assert.equal(evidence(freshDelays, now).delay, 12);
+  // Expiry tracks the 2nd-newest distinct rider (user 1 at -20 min -> +5 min left).
+  assert.equal(
+    evidence(freshDelays, now).delayExpires,
+    now - 20 * 60000 + DELAY_TTL_MS,
+  );
+  assert.equal(evidence(staleDelays, now).delay, undefined);
+
+  // Author cannot extend their own alert via alertcheck.
+  db.exec("update alerts set createdAt=createdAt-61000");
+  const ownAlert = await post("alert", {
+    campus: "MSRIT",
+    place: "Mathikere",
+    p: [13.033, 77.564],
+    kind: "Heavy traffic",
+  });
+  const selfExtend = await post("alertcheck", {
+    id: ownAlert.id,
+    vote: "still",
+  });
+  assert.equal(selfExtend.expiresAt, ownAlert.expiresAt);
+
+  // Independent rider (rider2) voting 'still' DOES extend expiry!
+  await post("register", {
+    email: "r4@example.org",
+    password: "test-pass-1234",
+  });
+  db.exec(`update alerts set expiresAt=${now + 60000} where id=${ownAlert.id}`);
+  const extended = await post("alertcheck", {
+    id: ownAlert.id,
+    vote: "still",
+  });
+  assert.ok(extended.expiresAt > now + 20 * 60000);
+  // Voting 'still' a second time does NOT further extend expiry.
+  db.exec(`update alerts set expiresAt=${now + 60000} where id=${ownAlert.id}`);
+  const repeat = await post("alertcheck", {
+    id: ownAlert.id,
+    vote: "still",
+  });
+  assert.equal(repeat.expiresAt, now + 60000);
+  db.close();
+});
+
+test("Bengaluru college directory keeps MSRIT default with unique valid bounds", () => {
+  assert.equal(campuses[0].name, "MSRIT");
+  assert.ok(campuses.length >= 20);
+  assert.equal(new Set(campuses.map((c) => c.name)).size, campuses.length);
+  for (const c of campuses) {
+    assert.ok(c.name.trim().length > 0);
+    assert.ok(c.p[0] >= 12.7 && c.p[0] <= 13.3, c.name + " lat");
+    assert.ok(c.p[1] >= 77.3 && c.p[1] <= 77.9, c.name + " lon");
+  }
+  assert.deepEqual(
+    matchCampuses("ramaiah").map((c) => c.name),
+    ["MSRIT"],
+  );
+  assert.deepEqual(
+    matchCampuses("smvit").map((c) => c.name),
+    ["Sir MVIT"],
+  );
+  assert.deepEqual(
+    matchCampuses("rvce").map((c) => c.name),
+    ["RVCE"],
+  );
 });

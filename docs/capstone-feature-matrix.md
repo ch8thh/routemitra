@@ -25,7 +25,8 @@ Client file names are relative to `src/client/`, shared modules to `src/shared/`
 | Colour and text indicators, help, delay and transfer risk | Numeric score | Improved | core.ts, Journey.tsx, app.tsx | T R | Requires evidence for all rides |
 | Bus, metro, walking and transfers | Implemented | Preserved | transit.worker.ts, map.tsx, Journey.tsx | G S T F | Straight access estimates can cross barriers |
 | Auto only, first/last mile for bus or metro | Missing in browser mode | Implemented with limits | streets.ts, app.tsx | T mocked OSRM | Explicit request, existing access links only, car-time proxy, fare unknown |
-| Name, branch, year, graduation, optional setup and editing | Missing | Implemented | Commute.tsx, account.ts | C T R | Account required to save |
+| Name, branch, year, graduation, optional setup and editing | Missing | Dedicated Profile page | Commute.tsx, app.tsx, account.ts | C T R | Account required to save |
+| Post-journey route feedback, summaries and explainable ranking | Missing | Implemented | Feedback.tsx, core.ts, account.ts, migrations/003.sql, worker/migrations/0003_feedback.sql | C T R | Self-reported after marked arrival; no field verification |
 | Preferred modes, first class, budget, buffer, IST | Missing | Implemented | Commute.tsx, core.ts | T C | One first class per weekday, no academic holiday calendar |
 | Personal greeting, next class, departure suggestion and empty states | Missing | Implemented | app.tsx, Commute.tsx | T next class, C greeting, departure by inspection | Requires routable saved place and future timetable |
 | Dashboard usual service, reports, tips, spending and active status | Partial | Improved | app.tsx, transit.worker.ts, ui.tsx | B C T | Service resolution requires unique match |

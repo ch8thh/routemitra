@@ -27,7 +27,7 @@ try {
         .click();
     }
     await choose("From", "Indiranagar");
-    await page.locator("select").first().selectOption("Depart at");
+    await page.getByLabel("Travel time").selectOption("Depart at");
     const day = new Date(Date.now() + 86400000 + 19800000)
       .toISOString()
       .slice(0, 10);

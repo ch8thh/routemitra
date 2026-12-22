@@ -44,7 +44,7 @@ try {
   const cookie = async () =>
     (await ctx.cookies()).find((c) => c.name === "mitra");
   assert.equal((await cookie()).expires, -1);
-  await button("Dashboard").click();
+  await p.locator("nav").getByRole("button", { name: "Profile", exact: true }).click();
   await button("Sign out").click();
   await button("Sign in").waitFor();
   assert.equal(await cookie(), undefined);
@@ -63,7 +63,7 @@ try {
   await home.getByRole("button", { name: "Dashboard", exact: true }).waitFor();
   await reopened.close();
   await p.reload({ waitUntil: "domcontentloaded" });
-  await button("Dashboard").click();
+  await p.locator("nav").getByRole("button", { name: "Profile", exact: true }).click();
   await button("Sign out").click();
   await button("Continue as guest").click();
   await button("Dashboard").waitFor();

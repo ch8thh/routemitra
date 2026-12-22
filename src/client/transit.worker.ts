@@ -1,5 +1,5 @@
 import {
-  campuses,
+  matchCampuses,
   route,
   type Point,
   type Place,
@@ -98,9 +98,7 @@ function search(input: string) {
     (s.kind === "Metro" ? 0 : 25) +
     s.name.length;
   return [
-    ...campuses.filter(
-      (c) => c.name.toLowerCase().includes(q) || /ramaiah/.test(q),
-    ),
+    ...matchCampuses(q),
     ...stops
       .filter((s) => s.name.toLowerCase().includes(q) || s.code === q)
       .sort((a, b) => score(a) - score(b))

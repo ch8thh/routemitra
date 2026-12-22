@@ -44,7 +44,7 @@ try {
           nav.bottom <= innerHeight + 1 &&
           panel.getBoundingClientRect().bottom <= nav.top + 1,
         targets:
-          tabs.length === 4 &&
+          tabs.length === 5 &&
           tabs.every(
             (b) => b.offsetHeight >= 44 && b.scrollWidth <= b.clientWidth,
           ),
@@ -78,7 +78,16 @@ try {
     await tap("Cancel");
     await tap("Community");
     assert.ok(await map.isHidden());
+    assert.equal(await page.locator("form.signin").count(), 0);
+    await page.getByRole("tab", { name: "Route feedback" }).waitFor();
+    await page.getByRole("tab", { name: "Live updates" }).tap();
+    await page.getByRole("button", { name: "Road / area alert" }).waitFor();
     await fits();
+    await tap("Dashboard");
+    assert.equal(await page.locator("form.signin").count(), 0);
+    await page.getByText("Sign in to access your dashboard").waitFor();
+    await tap("Profile");
+    await page.locator("form.signin").waitFor();
     await tap("Plan");
     await tap("ಕನ್ನಡ");
     await fits();

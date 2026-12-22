@@ -34,7 +34,7 @@ try {
       .click();
   };
   await choose("From", "Indiranagar");
-  await page.locator("select").first().selectOption("Arrive by");
+  await page.getByLabel("Travel time").selectOption("Arrive by");
   await page.locator("[type=datetime-local]").fill(day + "T09:00");
   const search = async () => {
     await page.getByRole("button", { name: "Find routes" }).click();

@@ -17,8 +17,19 @@ import {
   MapPin,
   Clock3,
 } from "lucide-react";
-import { duration, ist, type Route, type Leg } from "../shared/core.ts";
+import {
+  duration,
+  ist,
+  matchAlertsToRoute,
+  routeKeyOf,
+  type MatchedAlert,
+  type RoadAlert,
+  type Route,
+  type Leg,
+} from "../shared/core.ts";
 import { ReportSummary } from "./Commute.tsx";
+import { FeedbackBadge, FeedbackSummaryBlock } from "./Feedback.tsx";
+import { RouteAlertsBadge, RouteAlertsList } from "./Alerts.tsx";
 import { time } from "./ui.tsx";
 
 const minutes = (ms: number) =>
@@ -185,6 +196,13 @@ function Timeline({
                 <p>
                   {minutes(l.end - l.start)}
                   {l.meters > 0 ? " · " + l.meters + " m" : ""}
+                  {l.mode === "Auto" && l.estimatedFare && (
+                    <>
+                      {" · ~₹"}
+                      {l.estimatedFare.fare} {tr("meter est.")}
+                      {l.estimatedFare.night ? " (" + tr("night rate") + ")" : ""}
+                    </>
+                  )}
                   {l.trip &&
                     (l.realtime
                       ? tr(" · Reclaim prediction")
@@ -268,6 +286,13 @@ function Timeline({
         {tr(route.source)} · {time(route.at)}
         {route.fare != null ? tr(" · Whole-trip fare estimate") : ""}
       </p>
+      {route.estimatedFare && (
+        <p className="journey-source">
+          {tr(
+            "Approx. auto fare uses Bengaluru RTA meter rates (₹36 first 2 km, ₹18/km after, 1.5× 10 PM–5 AM IST). Waiting, traffic and app prices may differ.",
+          )}
+        </p>
+      )}
       {google && (
         <p>
           {tr(
@@ -281,10 +306,14 @@ function Timeline({
 
 type Props = {
   arrivals?: Board;
+  alerts?: RoadAlert[];
+  now?: number;
   options: { r: Route; labels: string }[];
   selected: number;
   open: boolean;
   onSelect: (index: number, open: boolean) => void;
+  onViewFeedback?: (routeKey: string) => void;
+  onCheckAlert?: (match: MatchedAlert) => void;
   from: string;
   to: string;
   google?: boolean;
@@ -292,10 +321,14 @@ type Props = {
 };
 export function JourneyOptions({
   arrivals,
+  alerts = [],
+  now = Date.now(),
   options,
   selected,
   open,
   onSelect,
+  onViewFeedback,
+  onCheckAlert,
   from,
   to,
   google,
@@ -306,7 +339,8 @@ export function JourneyOptions({
     <div className="journeys">
       {options.map(({ r, labels }, i) => {
         const active = i === selected,
-          expanded = active && open;
+          expanded = active && open,
+          routeAlerts = alerts.length ? matchAlertsToRoute(r, alerts, now) : [];
         return (
           <div className="journey" key={i} data-selected={active}>
             <button
@@ -329,7 +363,9 @@ export function JourneyOptions({
                 <strong>{minutes(duration(r))}</strong>
                 <b>
                   {r.fare == null
-                    ? tr("Fare unavailable")
+                    ? r.estimatedFare
+                      ? `~₹${r.estimatedFare.fare} ${tr("est.")}${r.estimatedFare.night ? " (" + tr("night") + ")" : ""}`
+                      : tr("Fare unavailable")
                     : "₹" + Number(r.fare.toFixed(2))}
                 </b>
                 <ChevronDown />
@@ -354,6 +390,8 @@ export function JourneyOptions({
                       ? tr("Moderate regularity")
                       : tr("Low reliability")}
               </span>
+              <FeedbackBadge summary={r.feedback} />
+              <RouteAlertsBadge matches={routeAlerts} now={now} />
               <span className="chain">
                 {segments(r.legs).map((l, j) => {
                   const Icon = icon(l.mode);
@@ -413,6 +451,13 @@ export function JourneyOptions({
                 <article className="journey-body">
                   {labels && (
                     <p>
+                      {labels.includes("Community pick") && (
+                        <>
+                          {tr(
+                            "Top student-rated route with at least 3 riders and low conflict.",
+                          )}{" "}
+                        </>
+                      )}
                       {labels.includes("Fastest") && (
                         <>{tr("Shortest total time including waits.")} </>
                       )}
@@ -424,12 +469,25 @@ export function JourneyOptions({
                       )}
                     </p>
                   )}
+                  <RouteAlertsList
+                    matches={routeAlerts}
+                    now={now}
+                    onCheck={onCheckAlert}
+                  />
                   <Timeline
                     arrivals={arrivals}
                     route={r}
                     from={from}
                     to={to}
                     google={google}
+                  />
+                  <FeedbackSummaryBlock
+                    summary={r.feedback}
+                    onViewAll={
+                      onViewFeedback && r.feedback?.reports
+                        ? () => onViewFeedback(routeKeyOf(r.legs))
+                        : undefined
+                    }
                   />
                   {children}
                 </article>
