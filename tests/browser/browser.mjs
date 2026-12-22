@@ -41,6 +41,7 @@ try {
     await click("Find routes");
     await page.locator(".option").first().click();
     await click("Sign in for trip mode");
+    await click("Go to Profile");
     await page
       .locator("[name=email]")
       .fill("user" + Date.now() + "@example.org");
