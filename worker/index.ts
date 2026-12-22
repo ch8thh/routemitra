@@ -18,6 +18,11 @@ export default {
     for (const [sql, t] of [
       ["DELETE FROM sessions WHERE expires<=?", now],
       ["DELETE FROM arrivals WHERE at<?", now - 2419200000],
+      [
+        "DELETE FROM alert_checks WHERE alert IN (SELECT id FROM alerts WHERE expiresAt<?)",
+        now - 7 * 86400000,
+      ],
+      ["DELETE FROM alerts WHERE expiresAt<?", now - 7 * 86400000],
       ["DELETE FROM geocode WHERE expires<=?", now],
       [
         "UPDATE trips SET token=NULL,gpsKey=NULL,location=NULL,located=NULL,expires=NULL WHERE expires<=?",
@@ -46,7 +51,8 @@ export default {
     const limit = ["register", "login"].includes(k) ? env.AUTH : env.WRITE;
     if (
       !(await env.GENERAL.limit({ key })).success ||
-      (k !== "config" && !(await limit.limit({ key })).success)
+      (!["config", "feedbacks", "rankings", "alerts"].includes(k) &&
+        !(await limit.limit({ key })).success)
     )
       return fail("Too many requests. Retry in a minute.", 429);
     try {

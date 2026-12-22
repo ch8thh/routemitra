@@ -1,4 +1,5 @@
 import {
+  autoFare,
   route,
   type Place,
   type Leg,
@@ -75,13 +76,30 @@ export function connect(
   const end = start + duration;
   if ((next && end > next.start) || (reverse && end > at))
     throw Error("This connection would miss the scheduled time.");
-  legs.splice(index, 1, { ...road, start, end });
-  return route(
+  legs.splice(index, 1, {
+    ...road,
+    start,
+    end,
+    ...(road.mode === "Auto" ? { estimatedFare: autoFare(road.meters, start) } : {}),
+  });
+  const built = route(
     legs,
     road.mode === "Walk" ? base?.fare : undefined,
     base && index ? base.start : start,
     road.mode === "Walk"
       ? "OSRM · walking estimate"
-      : "OSRM · auto estimate using car travel time, excluding pickup and traffic",
+      : "OSRM · auto time (car proxy) & meter fare estimate",
   );
+  const autoLegs = legs.filter((l) => l.mode === "Auto");
+  if (autoLegs.length) {
+    const ests = autoLegs
+      .map((l) => l.estimatedFare ?? autoFare(l.meters, l.start))
+      .filter((x): x is NonNullable<typeof x> => !!x);
+    if (ests.length)
+      built.estimatedFare = {
+        fare: ests.reduce((s, x) => s + x.fare, 0),
+        night: ests.some((x) => x.night),
+      };
+  }
+  return built;
 }

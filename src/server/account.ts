@@ -1,6 +1,20 @@
 import { z } from "zod";
 import { timingSafeEqual, randomBytes, createHash } from "node:crypto";
-import { campuses, evidence, ist, type Point } from "../shared/core.ts";
+import {
+  ALERT_KINDS,
+  ALERT_MAX_TTL_MS,
+  campuses,
+  DELAY_TTL_MS,
+  evidence,
+  FEEDBACK_TAGS,
+  FEEDBACK_VERDICTS,
+  ist,
+  routeKeyOf,
+  routeLabelOf,
+  summarizeFeedback,
+  type FeedbackLeg,
+  type Point,
+} from "../shared/core.ts";
 const inside = ([a, b]: Point) =>
   a >= 12.7 && a <= 13.3 && b >= 77.3 && b <= 77.9;
 const token = () => randomBytes(32).toString("hex");
@@ -16,6 +30,40 @@ const service = z
   .transform((v) => JSON.stringify(v.map((x) => x.toLowerCase())));
 const home = z.union([z.object({ id: str }), place]);
 const clean = (s: string) => s.trim().toLowerCase();
+const feedbackLeg = z.object({
+  mode: z.enum(["Bus", "Metro", "Walk", "Auto", "Other"]),
+  line: z.string().trim().min(1).max(80),
+  from: str,
+  to: str,
+  head: z.string().trim().max(160).optional(),
+  routeId: z.string().trim().max(160).optional(),
+  stopId: z.string().trim().max(160).optional(),
+  exitId: z.string().trim().max(160).optional(),
+});
+function parseJsonArray<T>(raw: unknown): T[] {
+  if (typeof raw !== "string") return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+function parseFeedbackProfile(raw: unknown): { name: string; year: number } | undefined {
+  if (typeof raw !== "string") return;
+  try {
+    const p = JSON.parse(raw);
+    const parsed = z
+      .object({
+        name: z.string().trim().min(1).max(60),
+        year: z.int().min(1).max(5),
+      })
+      .safeParse(p);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return;
+  }
+}
 
 type Param = string | number | null;
 type Context = {
@@ -71,6 +119,134 @@ tips.user=? as mine,(select count(*) from votes where tip=tips.id) as votes,exis
         +mod,
       ),
     );
+  if (k === "alerts") {
+    const selectedCampus = campus.parse(b.campus || "MSRIT");
+    const rows = await all(
+      `select a.id,a.campus,a.place,a.lat,a.lon,a.kind,a.delay,a.note,a.authorName,a.authorYear,a.createdAt,a.lastConfirmedAt,a.expiresAt,
+      (select count(*) from alert_checks c where c.alert=a.id and c.vote='still') as stillCount,
+      (select count(*) from alert_checks c where c.alert=a.id and c.vote='cleared') as clearedCount,
+      (select c.vote from alert_checks c where c.alert=a.id and c.user=?) as myVote
+      from alerts a where a.campus=? and a.status='active' and a.expiresAt>? order by a.lastConfirmedAt desc limit 60`,
+      user || 0,
+      selectedCampus,
+      now,
+    );
+    return send(
+      rows.map((r: any) => ({
+        id: r.id,
+        campus: r.campus,
+        place: r.place,
+        lat: r.lat,
+        lon: r.lon,
+        kind: r.kind,
+        delay: r.delay ?? undefined,
+        note: r.note ?? undefined,
+        author:
+          r.authorName && r.authorYear
+            ? { name: r.authorName, year: r.authorYear }
+            : undefined,
+        createdAt: r.createdAt,
+        lastConfirmedAt: r.lastConfirmedAt,
+        expiresAt: r.expiresAt,
+        stillCount: Number(r.stillCount || 0),
+        clearedCount: Number(r.clearedCount || 0),
+        myVote: r.myVote ?? undefined,
+      })),
+    );
+  }
+  if (k === "feedbacks") {
+    const selectedCampus = campus.parse(b.campus || "MSRIT");
+    const routeFilter = b.routeKey ? z.string().trim().min(1).max(500).parse(b.routeKey) : undefined;
+    const limit = b.limit == null ? 60 : z.int().min(1).max(120).parse(b.limit);
+    const rawRows = await all(
+      routeFilter
+        ? "select id,user,campus,routeKey,routeLabel,legs,affected,rating,verdict,tags,note,authorName,authorYear,at from feedback where campus=? and routeKey=? and at>? order by at desc limit 500"
+        : "select id,user,campus,routeKey,routeLabel,legs,affected,rating,verdict,tags,note,authorName,authorYear,at from feedback where campus=? and at>? order by at desc limit 500",
+      ...(routeFilter
+        ? [selectedCampus, routeFilter, now - 180 * 86400000]
+        : [selectedCampus, now - 180 * 86400000]),
+    );
+    const grouped = new Map<string, { routeLabel: string; legs: FeedbackLeg[]; rows: any[] }>();
+    for (const r of rawRows) {
+      const existing = grouped.get(r.routeKey);
+      const parsedTags = parseJsonArray<string>(r.tags);
+      const row = {
+        user: r.user,
+        rating: r.rating,
+        verdict: r.verdict,
+        tags: parsedTags,
+        at: r.at,
+      };
+      if (existing) existing.rows.push(row);
+      else
+        grouped.set(r.routeKey, {
+          routeLabel: r.routeLabel,
+          legs: parseJsonArray<FeedbackLeg>(r.legs),
+          rows: [row],
+        });
+    }
+    const summaries = [...grouped.entries()]
+      .map(([routeKey, group]) => ({
+        ...summarizeFeedback(routeKey, group.rows, now),
+        routeLabel: group.routeLabel,
+        legs: group.legs,
+      }))
+      .sort(
+        (a, b) =>
+          b.riders - a.riders ||
+          b.adjustedRating - a.adjustedRating ||
+          (b.latest ?? 0) - (a.latest ?? 0),
+      );
+    const items = rawRows.slice(0, limit).map((r: any) => ({
+      id: r.id,
+      campus: r.campus,
+      routeKey: r.routeKey,
+      routeLabel: r.routeLabel,
+      legs: parseJsonArray<FeedbackLeg>(r.legs),
+      affected: parseJsonArray<number>(r.affected),
+      rating: r.rating,
+      verdict: r.verdict,
+      tags: parseJsonArray<string>(r.tags),
+      note: r.note ?? undefined,
+      author: { name: r.authorName, year: r.authorYear },
+      at: r.at,
+      ...(user && r.user === user ? { mine: true } : {}),
+    }));
+    return send({ summaries, items });
+  }
+  if (k === "rankings") {
+    const keys = z
+      .array(z.string().trim().min(1).max(500))
+      .max(32)
+      .parse(b.routeKeys ?? []);
+    const selectedCampus = b.campus ? campus.parse(b.campus) : undefined;
+    if (!keys.length) return send({});
+    const rows = await all(
+      "select routeKey,user,rating,verdict,tags,at from feedback where " +
+        (selectedCampus ? "campus=? and " : "") +
+        "routeKey in (" +
+        keys.map(() => "?").join(",") +
+        ") and at>? order by at desc limit 1500",
+      ...(selectedCampus ? [selectedCampus, ...keys] : keys),
+      now - 180 * 86400000,
+    );
+    const grouped = new Map<string, any[]>();
+    for (const r of rows) {
+      const list = grouped.get(r.routeKey) ?? [];
+      list.push({
+        user: r.user,
+        rating: r.rating,
+        verdict: r.verdict,
+        tags: parseJsonArray<string>(r.tags),
+        at: r.at,
+      });
+      grouped.set(r.routeKey, list);
+    }
+    const result: Record<string, ReturnType<typeof summarizeFeedback>> = {};
+    for (const [key, list] of grouped.entries())
+      result[key] = summarizeFeedback(key, list, now);
+    return send(result);
+  }
   if (k === "observations" || k === "evidence") {
     const keys = z
       .array(service)
@@ -209,7 +385,14 @@ tips.user=? as mine,(select count(*) from votes where tip=tips.id) as votes,exis
         id.parse(b.year),
       );
       break;
-    case "me":
+    case "me": {
+      const pendingFeedback = await all(
+        "select id,status,at from trips where user=? and status='Arrived' and not exists(select 1 from feedback where feedback.user=trips.user and feedback.journey=trips.id) order by at desc limit 10",
+        user,
+      );
+      const feedbackCount = Number(
+        (await get("select count(*) as n from feedback where user=?", user))?.n || 0,
+      );
       return send({
         reviewId: (
           await get(
@@ -231,7 +414,10 @@ tips.user=? as mine,(select count(*) from votes where tip=tips.id) as votes,exis
           "select id,status,at,expires,located from trips where user=? and status not in ('Ended','Arrived')",
           user,
         ),
+        ...(pendingFeedback.length ? { pendingFeedback } : {}),
+        ...(feedbackCount > 0 ? { feedbackCount } : {}),
       });
+    }
     case "save":
       await run(
         "replace into preferences values(?,?,?,?)",
@@ -329,6 +515,278 @@ tips.user=? as mine,(select count(*) from votes where tip=tips.id) as votes,exis
       await run("update tips set hidden=? where id=?", hidden, own[0]);
       await run("insert into moderation values(?,?,?,?)", ...own, now, hidden);
       break;
+    }
+    case "alert": {
+      const input = z
+        .object({
+          campus: campus.default("MSRIT"),
+          place: z.string().trim().min(2).max(120),
+          p: point,
+          kind: z.enum(ALERT_KINDS),
+          delay: z.int().min(1).max(180).optional(),
+          note: z.string().trim().max(240).optional(),
+        })
+        .parse(b);
+      const placeKey = input.place
+        .toLowerCase()
+        .replace(/[^a-z0-9\u0c80-\u0cff\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const recentAny = await get(
+        "select 1 from alerts where user=? and createdAt>?",
+        user,
+        now - 60000,
+      );
+      if (recentAny)
+        return fail("Wait a minute between road alerts.", 429);
+      const dupRecent = await get(
+        "select 1 from alerts where user=? and placeKey=? and kind=? and createdAt>?",
+        user,
+        placeKey,
+        input.kind,
+        now - 600000,
+      );
+      if (dupRecent)
+        return fail(
+          "You recently posted this alert. Wait 10 minutes before reposting.",
+          429,
+        );
+      const dailyCount = Number(
+        (
+          await get(
+            "select count(*) as n from alerts where user=? and createdAt>?",
+            user,
+            now - 86400000,
+          )
+        )?.n || 0,
+      );
+      if (dailyCount >= 8)
+        return fail("Daily alert limit reached. Try again tomorrow.", 429);
+      const author = parseFeedbackProfile(
+        (await get("select profile from users where id=?", user))?.profile,
+      );
+      const expiresAt = now + DELAY_TTL_MS;
+      const inserted = await get(
+        "insert into alerts(user,campus,place,placeKey,lat,lon,kind,delay,note,authorName,authorYear,createdAt,lastConfirmedAt,expiresAt,status) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active') returning id",
+        user,
+        input.campus,
+        input.place,
+        placeKey,
+        input.p[0],
+        input.p[1],
+        input.kind,
+        input.delay ?? null,
+        input.note ? input.note : null,
+        author?.name ?? null,
+        author?.year ?? null,
+        now,
+        now,
+        expiresAt,
+      );
+      const alertId = Number(inserted.id);
+      await run(
+        "insert into alert_checks(alert,user,vote,at) values(?,?,'still',?) on conflict(alert,user) do update set vote='still',at=excluded.at",
+        alertId,
+        user,
+        now,
+      );
+      await run(
+        "delete from alert_checks where alert in (select id from alerts where expiresAt<?)",
+        now - 7 * 86400000,
+      );
+      await run("delete from alerts where expiresAt<?", now - 7 * 86400000);
+      return send({
+        id: alertId,
+        campus: input.campus,
+        place: input.place,
+        lat: input.p[0],
+        lon: input.p[1],
+        kind: input.kind,
+        delay: input.delay,
+        note: input.note || undefined,
+        author,
+        createdAt: now,
+        lastConfirmedAt: now,
+        expiresAt,
+        stillCount: 1,
+        clearedCount: 0,
+        myVote: "still",
+      });
+    }
+    case "alertcheck": {
+      const input = z
+        .object({
+          id,
+          vote: z.enum(["still", "cleared"]),
+        })
+        .parse(b);
+      const a = await get(
+        "select id,user,createdAt,expiresAt,lastConfirmedAt,status from alerts where id=?",
+        input.id,
+      );
+      if (!a || a.status !== "active" || a.expiresAt <= now)
+        return fail("Alert already expired or cleared.");
+      const prevVote = (
+        await get(
+          "select vote from alert_checks where alert=? and user=?",
+          a.id,
+          user,
+        )
+      )?.vote;
+      await run(
+        "insert into alert_checks(alert,user,vote,at) values(?,?,?,?) on conflict(alert,user) do update set vote=excluded.vote,at=excluded.at",
+        a.id,
+        user,
+        input.vote,
+        now,
+      );
+      const counts = await get(
+        "select sum(case when vote='still' then 1 else 0 end) as stillCount, sum(case when vote='cleared' then 1 else 0 end) as clearedCount from alert_checks where alert=?",
+        a.id,
+      );
+      const stillCount = Number(counts?.stillCount || 0);
+      const clearedCount = Number(counts?.clearedCount || 0);
+      let status: "active" | "cleared" = "active";
+      let expiresAt = Number(a.expiresAt);
+      let lastConfirmedAt = Number(a.lastConfirmedAt);
+      // Only a NEW independent confirmation (non-author, not already 'still') extends expiry.
+      if (
+        input.vote === "still" &&
+        user !== a.user &&
+        prevVote !== "still"
+      ) {
+        expiresAt = Math.min(
+          Number(a.createdAt) + ALERT_MAX_TTL_MS,
+          now + DELAY_TTL_MS,
+        );
+        lastConfirmedAt = now;
+        await run(
+          "update alerts set lastConfirmedAt=?,expiresAt=? where id=?",
+          now,
+          expiresAt,
+          a.id,
+        );
+      } else if (
+        input.vote === "cleared" &&
+        clearedCount >= 2 &&
+        clearedCount >= stillCount
+      ) {
+        status = "cleared";
+        await run("update alerts set status='cleared' where id=?", a.id);
+      }
+      return send({
+        id: a.id,
+        status,
+        expiresAt,
+        lastConfirmedAt,
+        stillCount,
+        clearedCount,
+        myVote: input.vote,
+      });
+    }
+    case "feedback": {
+      const author = parseFeedbackProfile(
+        (await get("select profile from users where id=?", user))?.profile,
+      );
+      if (!author)
+        return fail(
+          "Add your name and academic year in Profile before submitting route feedback.",
+        );
+      const input = z
+        .object({
+          journey: id,
+          campus,
+          legs: z.array(feedbackLeg).min(1).max(8),
+          affected: z.array(z.int().min(0).max(7)).max(8).optional(),
+          rating: z.int().min(1).max(5),
+          verdict: z.enum(FEEDBACK_VERDICTS),
+          tags: z.array(z.enum(FEEDBACK_TAGS)).max(5).optional(),
+          note: z.string().trim().max(400).optional(),
+        })
+        .parse(b);
+      const affected = [
+        ...new Set(
+          (input.affected ?? []).filter((idx) => idx < input.legs.length),
+        ),
+      ];
+      const tags = [...new Set(input.tags ?? [])];
+      const trip = await get(
+        "select id,status from trips where id=? and user=?",
+        input.journey,
+        user,
+      );
+      if (!trip || trip.status !== "Arrived")
+        return fail(
+          "Mark your trip as arrived before submitting route feedback.",
+        );
+      const existing = await get(
+        "select id from feedback where user=? and journey=?",
+        user,
+        input.journey,
+      );
+      if (existing)
+        return fail("Feedback already submitted for this trip.", 409);
+      const recentOne = await get(
+        "select 1 from feedback where user=? and at>?",
+        user,
+        now - 60000,
+      );
+      if (recentOne)
+        return fail("Wait a minute between feedback submissions.", 429);
+      const dailyCount = Number(
+        (
+          await get(
+            "select count(*) as n from feedback where user=? and at>?",
+            user,
+            now - 86400000,
+          )
+        )?.n || 0,
+      );
+      if (dailyCount >= 10)
+        return fail("Daily feedback limit reached. Try again tomorrow.", 429);
+      const routeKey = routeKeyOf(input.legs);
+      const routeLabel = routeLabelOf(input.legs);
+      const inserted = await get(
+        "insert into feedback(user,journey,campus,routeKey,routeLabel,legs,affected,rating,verdict,tags,note,authorName,authorYear,at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(user,journey) do nothing returning id",
+        user,
+        input.journey,
+        input.campus,
+        routeKey,
+        routeLabel,
+        JSON.stringify(input.legs),
+        JSON.stringify(affected),
+        input.rating,
+        input.verdict,
+        JSON.stringify(tags),
+        input.note ? input.note : null,
+        author.name,
+        author.year,
+        now,
+      );
+      if (!inserted)
+        return fail("Feedback already submitted for this trip.", 409);
+      const rows = await all(
+        "select user,rating,verdict,tags,at from feedback where routeKey=? and campus=? and at>? order by at desc limit 500",
+        routeKey,
+        input.campus,
+        now - 180 * 86400000,
+      );
+      return send({
+        id: Number(inserted.id),
+        routeKey,
+        routeLabel,
+        summary: summarizeFeedback(
+          routeKey,
+          rows.map((r: any) => ({
+            user: r.user,
+            rating: r.rating,
+            verdict: r.verdict,
+            tags: parseJsonArray<string>(r.tags),
+            at: r.at,
+          })),
+          now,
+        ),
+      });
     }
     case "report": {
       const key = service.parse(b.service);

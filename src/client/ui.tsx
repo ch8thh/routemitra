@@ -19,7 +19,9 @@ export async function api(k: string, b: unknown = {}) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(b),
-    signal: AbortSignal.timeout(k === "observations" ? 3000 : 18000),
+    signal: AbortSignal.timeout(
+      k === "observations" || k === "rankings" || k === "alerts" ? 3000 : 18000,
+    ),
   });
   if (!res.ok)
     throw Error(
@@ -91,70 +93,89 @@ export function Tips({ campus, r, user, mod }: any) {
     t.votes +
     (t.at - Date.now()) / 86400000;
   return (
-    <section>
+    <section className="tips-section">
       <h2>
         {campus} {tr("community tips")}
       </h2>
-      <p>{tr("Advice is unverified. Badges describe the author only.")}</p>
-      <label>
-        {tr("Filter tips")}
-        <input
-          type="search"
-          value={filter}
-          onChange={(e) => F(e.target.value)}
-        />
-      </label>
-      <Choice
-        label={tr("Sort tips")}
-        value={sort}
-        set={O}
-        items={["Recommended", "Newest", "Most votes"]}
-      />
+      <p className="section-note">
+        {tr("Advice is unverified. Badges describe the author only.")}
+      </p>
       {user && (
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await write("tip", { campus, topic, body, id, context });
-            I(undefined);
-            B("");
-          }}
-        >
+        <details className="tip-compose" open={id != null}>
+          <summary>{id ? tr("Edit tip") : tr("Post a tip")}</summary>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await write("tip", { campus, topic, body, id, context });
+              I(undefined);
+              B("");
+            }}
+          >
+            <label>
+              {tr("Campus, gate, transfer, line or stop")}
+              <input
+                value={topic}
+                onChange={(e) => {
+                  T(e.target.value);
+                  C("");
+                }}
+              />
+            </label>
+            {topics.length > 0 && (
+              <div className="row tag-picker">
+                {topics.map(([key, name], i) => (
+                  <button
+                    type="button"
+                    aria-pressed={context === key}
+                    key={i}
+                    onClick={() => {
+                      T(name);
+                      C(key);
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <textarea
+              aria-label={tr("Advice")}
+              placeholder={tr("Where should students wait?")}
+              value={body}
+              onChange={(e) => B(e.target.value)}
+            />
+            <button className="primary">
+              {id ? tr("Save edit") : tr("Post tip")}
+            </button>
+          </form>
+        </details>
+      )}
+      {list.length > 0 && (
+        <div className="row community-filters">
           <label>
-            {tr("Campus, gate, transfer, line or stop")}
+            {tr("Filter tips")}
             <input
-              value={topic}
-              onChange={(e) => {
-                T(e.target.value);
-                C("");
-              }}
+              type="search"
+              value={filter}
+              onChange={(e) => F(e.target.value)}
             />
           </label>
-          {topics.map(([key, name], i) => (
-            <button
-              type="button"
-              aria-pressed={context === key}
-              key={i}
-              onClick={() => {
-                T(name);
-                C(key);
-              }}
-            >
-              {name}
-            </button>
-          ))}
-          <textarea
-            aria-label={tr("Advice")}
-            placeholder={tr("Where should students wait?")}
-            value={body}
-            onChange={(e) => B(e.target.value)}
+          <Choice
+            label={tr("Sort tips")}
+            value={sort}
+            set={O}
+            items={["Recommended", "Newest", "Most votes"]}
           />
-          <button>{id ? tr("Save edit") : tr("Post tip")}</button>
-        </form>
+        </div>
       )}
       {!list.length && (
-        <p>
-          {unavailable ? tr("Community tips unavailable.") : tr("No tips yet.")}
-        </p>
+        <div className="empty-state">
+          <p>
+            {unavailable
+              ? tr("Community tips unavailable.")
+              : tr("No tips yet.")}
+          </p>
+        </div>
       )}
       {[...list]
         .filter((t) =>
@@ -317,7 +338,7 @@ export function Spending({
           </p>
         </>
       ) : (
-        <p>{tr("Set a monthly budget in Student settings.")}</p>
+        <p>{tr("Set a monthly budget in Profile.")}</p>
       )}
       <details>
         <summary>{tr("Monthly history")}</summary>
@@ -544,7 +565,7 @@ export function Trip({
   trip: any;
   owner: number;
   report: (l: Leg) => void;
-  complete: (id: number) => void;
+  complete: (id: number, arrived: boolean) => void;
   r?: Route;
   refresh: () => void;
 }) {
@@ -608,12 +629,27 @@ export function Trip({
     if (k === "end" || k === "arrive") {
       G(false);
       P(false);
+      if (k === "arrive" && r) {
+        try {
+          const storeKey = "rm-arrived-" + owner;
+          const prev = JSON.parse(localStorage.getItem(storeKey) || "{}");
+          prev[trip.id] = {
+            id: trip.id,
+            route: r,
+            at: Date.now(),
+          };
+          const trimmed = Object.fromEntries(
+            Object.entries(prev).slice(-10),
+          );
+          localStorage.setItem(storeKey, JSON.stringify(trimmed));
+        } catch {}
+      }
       try {
         localStorage.removeItem(key);
       } catch {}
     }
     await refresh();
-    if (k === "arrive" || k === "end") complete(trip.id);
+    if (k === "arrive" || k === "end") complete(trip.id, k === "arrive");
   }
   useEffect(() => {
     if (!gps) return;

@@ -9,41 +9,76 @@ import {
   type Route,
 } from "../shared/core.ts";
 export const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-export function Settings({ profile: p, mod, refresh, language }: any) {
+export function Settings({
+  profile: p,
+  mod,
+  refresh,
+  language,
+  standalone,
+}: any) {
   const [saved, set] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const [reviews, list] = useState<any[]>([]);
-  const load = () => api("reviews").then(list);
-  return (
-    <details open={!p}>
-      <summary>{tr("Student settings")}</summary>
+  const load = () =>
+    api("reviews")
+      .then(list)
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  const content = (
+    <>
       {language}
       <form
-        onChange={() => set(false)}
+        key={JSON.stringify(p ?? null)}
+        onChange={() => {
+          set(false);
+          setError("");
+        }}
         onSubmit={async (e) => {
           e.preventDefault();
+          if (busy) return;
           const f = new FormData(e.currentTarget);
-          await api("profile", {
-            name: f.get("name"),
-            branch: f.get("branch"),
-            year: Number(f.get("year")),
-            graduation: Number(f.get("graduation")) || undefined,
-            publish: f.has("publish"),
-            review: f.has("review"),
-            modes: f.getAll("modes"),
-            budget: f.get("budget")
-              ? Math.round(Number(f.get("budget")) * 100)
-              : undefined,
-            classes: days.map((d) => f.get(d)),
-            buffer: Number(f.get("buffer")),
-            evening: f.get("evening"),
-          });
-          await refresh();
-          set(true);
+          const name = String(f.get("name") ?? "").trim();
+          const branch = String(f.get("branch") ?? "").trim();
+          const selectedModes = f.getAll("modes");
+          if (!name || !branch)
+            return setError(tr("Display name and branch are required."));
+          if (!selectedModes.length)
+            return setError(tr("Choose at least one preferred mode."));
+          setBusy(true);
+          setError("");
+          set(false);
+          try {
+            await api("profile", {
+              name,
+              branch,
+              year: Number(f.get("year")),
+              graduation: Number(f.get("graduation")) || undefined,
+              publish: f.has("publish"),
+              review: f.has("review"),
+              modes: selectedModes,
+              budget: f.get("budget")
+                ? Math.round(Number(f.get("budget")) * 100)
+                : undefined,
+              classes: days.map((d) => f.get(d)),
+              buffer: Number(f.get("buffer")),
+              evening: f.get("evening"),
+            });
+            await refresh();
+            set(true);
+          } catch (err) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : tr("Could not save preferences. Please try again."),
+            );
+          } finally {
+            setBusy(false);
+          }
         }}
       >
         <p>
           {tr(
-            "MSRIT · Save your private home, hostel or PG from the start selected in Plan.",
+            "MSRIT · Name and academic year are required before submitting route feedback. Saved home stays private.",
           )}
         </p>
         <label>
@@ -145,7 +180,14 @@ export function Settings({ profile: p, mod, refresh, language }: any) {
             />
           </label>
         </div>
-        <button className="primary">{tr("Save preferences")}</button>
+        {error && (
+          <p className="error" role="alert">
+            {tr(error)}
+          </p>
+        )}
+        <button className="primary" disabled={busy}>
+          {busy ? tr("Saving…") : tr("Save preferences")}
+        </button>
         {saved && <p role="status">{tr("Preferences saved")}</p>}
       </form>
       {mod && (
@@ -175,6 +217,19 @@ export function Settings({ profile: p, mod, refresh, language }: any) {
           ))}
         </>
       )}
+    </>
+  );
+  if (standalone)
+    return (
+      <section className="profile-settings">
+        <h2>{tr("Student settings")}</h2>
+        {content}
+      </section>
+    );
+  return (
+    <details open={!p}>
+      <summary>{tr("Student settings")}</summary>
+      {content}
     </details>
   );
 }
@@ -196,7 +251,7 @@ export function ClassPlan({ me }: any) {
       if (a.p && time > Date.now())
         api("plan", {
           a,
-          c: campuses[0],
+          c: campuses.find((x) => x.name === me.pref.campus) ?? campuses[0],
           time,
           when: "Arrive by",
           order: "Quickest",
@@ -234,7 +289,7 @@ export function ClassPlan({ me }: any) {
     </p>
   ) : (
     <p>
-      {tr("Set class times in Student settings for departure suggestions.")}
+      {tr("Set class times in Profile for departure suggestions.")}
     </p>
   );
 }
@@ -260,26 +315,39 @@ export function Reports({
   }, [key, leg]);
   const [busy, B] = useState(false);
   return (
-    <section id="reports">
+    <section id="reports" className={editing ? undefined : "community-card"}>
       {!editing && <h2>{tr("Report bus")}</h2>}
-      <p>{tr("Choose a bus in route details or enter its service here.")}</p>
-      {service.map((s: string, i: number) => (
-        <label key={i}>
-          {tr(["Bus route", "Direction", "Stop"][i])}
-          <input
-            disabled={busy}
-            maxLength={160}
-            value={s}
-            onChange={(e) =>
-              change(
-                service.map((v: string, j: number) =>
-                  i === j ? e.target.value : v,
-                ),
-              )
-            }
-          />
-        </label>
-      ))}
+      <p className="section-note">
+        {tr(
+          "Use this for one specific bus number. Bus route = number on the front, Direction = destination board, Stop = where you board. For accidents or traffic at a junction like BEL Circle, use Road & area alerts above.",
+        )}
+      </p>
+      <div className="report-fields">
+        {service.map((s: string, i: number) => (
+          <label key={i}>
+            {tr(["Bus route", "Direction", "Stop"][i])}
+            <input
+              disabled={busy}
+              maxLength={160}
+              placeholder={tr(
+                [
+                  "e.g. 500D or 276",
+                  "e.g. Yeshwanthpur or Majestic",
+                  "e.g. BEL Circle",
+                ][i],
+              )}
+              value={s}
+              onChange={(e) =>
+                change(
+                  service.map((v: string, j: number) =>
+                    i === j ? e.target.value : v,
+                  ),
+                )
+              }
+            />
+          </label>
+        ))}
+      </div>
       {!editing &&
         (user ? (
           <>
@@ -301,71 +369,84 @@ export function Reports({
                 />
               </label>
             )}
-            {leg?.boarding && (
+            <div className="row">
               <button
-                disabled={nearby || busy}
-                onClick={() => {
-                  if (!navigator.geolocation)
-                    return N(tr("Location unavailable"));
+                className="primary"
+                disabled={busy || !service.every((s: string) => s.trim())}
+                onClick={async () => {
                   B(true);
-                  navigator.geolocation.getCurrentPosition(
-                    (pos) => {
-                      B(false);
-                      const ok =
-                        pos.coords.accuracy <= 80 &&
-                        distance(leg.boarding, [
-                          pos.coords.latitude,
-                          pos.coords.longitude,
-                        ]) <= 200;
-                      L(ok);
-                      N(
-                        ok
-                          ? tr("Near stop confirmed on this device")
-                          : tr("Unable to confirm this stop"),
-                      );
-                    },
-                    () => {
-                      B(false);
-                      N(tr("Location unavailable"));
-                    },
-                    { timeout: 8000 },
-                  );
+                  N("");
+                  try {
+                    await api("report", {
+                      service,
+                      kind,
+                      delay: kind === "Delayed" && delay ? +delay : undefined,
+                      ref: reference,
+                      tripId: leg?.trip,
+                      nearby,
+                    });
+                    N(tr("Report sent"));
+                    L(false);
+                    await update();
+                  } catch (err) {
+                    N(
+                      err instanceof Error
+                        ? err.message
+                        : tr("Could not send report. Please try again."),
+                    );
+                  } finally {
+                    B(false);
+                  }
                 }}
               >
-                {tr("Check proximity locally (optional)")}
+                {tr("Send report")}
               </button>
-            )}
-            <button
-              className="primary"
-              disabled={busy || !service.every((s: string) => s.trim())}
-              onClick={async () => {
-                B(true);
-                try {
-                  await api("report", {
-                    service,
-                    kind,
-                    delay: kind === "Delayed" && delay ? +delay : undefined,
-                    ref: reference,
-                    tripId: leg?.trip,
-                    nearby,
-                  });
-                  N(tr("Report sent"));
-                  L(false);
-                  await update();
-                } finally {
-                  B(false);
-                }
-              }}
-            >
-              {tr("Send report")}
-            </button>
-            <p role="status">{tr(notice)}</p>
+              {leg?.boarding && (
+                <button
+                  disabled={nearby || busy}
+                  onClick={() => {
+                    if (!navigator.geolocation)
+                      return N(tr("Location unavailable"));
+                    B(true);
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => {
+                        B(false);
+                        const ok =
+                          pos.coords.accuracy <= 80 &&
+                          distance(leg.boarding, [
+                            pos.coords.latitude,
+                            pos.coords.longitude,
+                          ]) <= 200;
+                        L(ok);
+                        N(
+                          ok
+                            ? tr("Near stop confirmed on this device")
+                            : tr("Unable to confirm this stop"),
+                        );
+                      },
+                      () => {
+                        B(false);
+                        N(tr("Location unavailable"));
+                      },
+                      { timeout: 8000 },
+                    );
+                  }}
+                >
+                  {tr("Check proximity locally (optional)")}
+                </button>
+              )}
+            </div>
+            {notice && <p role="status">{tr(notice)}</p>}
           </>
         ) : (
-          <p>{tr("Sign in to report a bus.")}</p>
+          <small>{tr("Sign in from Profile to report a bus.")}</small>
         ))}
-      {!editing && scheduled && <p>{scheduled}</p>}
-      {!editing && <ReportSummary data={ev} />}
+      {!editing && (scheduled || ev !== undefined) && (
+        <div className="report-summary-box">
+          {scheduled && <p>{scheduled}</p>}
+          <ReportSummary data={ev} />
+        </div>
+      )}
     </section>
   );
 }
@@ -385,12 +466,16 @@ export function ReportSummary({ data }: { data?: Leg["community"] }) {
       ) : (
         <p>{tr("No recent community updates")}</p>
       )}
-      {data?.delay && data.updated && Date.now() - data.updated < 1800000 && (
-        <p>
-          {tr("Reported delay ·")} {data.delay} {tr("min ·")} {data.delayRiders}{" "}
-          {tr("riders")}
-        </p>
-      )}
+      {data?.delay &&
+        data.delayExpires != null &&
+        data.delayExpires > Date.now() && (
+          <p>
+            {tr("Reported delay ·")} {data.delay} {tr("min ·")}{" "}
+            {data.delayRiders} {tr("riders ·")} {tr("Expires in")}{" "}
+            {Math.max(1, Math.ceil((data.delayExpires - Date.now()) / 60000))}{" "}
+            {tr("min")}
+          </p>
+        )}
       {data?.wait != null ? (
         <p>
           {tr("Statistical wait ·")} {data.wait} {tr("min ·")}{" "}

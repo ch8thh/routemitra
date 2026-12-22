@@ -5,7 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { scryptSync, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { evidence, reliability } from "../shared/core.ts";
+import {
+  evidence,
+  reliability,
+  routeKeyOf,
+  summarizeFeedback,
+} from "../shared/core.ts";
 import { positions, address } from "./otp.ts";
 import { search, plan, live, otp, inside } from "./provider.ts";
 const db = new DatabaseSync(process.env.DB || "mitra.db");
@@ -19,6 +24,10 @@ if (!get("pragma user_version").user_version)
   db.exec("BEGIN;" + readFileSync("migrations/001.sql", "utf8") + "COMMIT;");
 if (get("pragma user_version").user_version === 1)
   db.exec("BEGIN;" + readFileSync("migrations/002.sql", "utf8") + "COMMIT;");
+if (get("pragma user_version").user_version === 2)
+  db.exec("BEGIN;" + readFileSync("migrations/003.sql", "utf8") + "COMMIT;");
+if (get("pragma user_version").user_version === 3)
+  db.exec("BEGIN;" + readFileSync("migrations/004.sql", "utf8") + "COMMIT;");
 export const app = express();
 app.disable("x-powered-by");
 if (process.env.TRUST_LOCAL_PROXY === "1") app.set("trust proxy", "loopback");
@@ -37,6 +46,11 @@ setInterval(() => {
     Date.now(),
   );
   run("delete from arrivals where at<?", Date.now() - 2419200000);
+  run(
+    "delete from alert_checks where alert in (select id from alerts where expiresAt<?)",
+    Date.now() - 7 * 86400000,
+  );
+  run("delete from alerts where expiresAt<?", Date.now() - 7 * 86400000);
 }, 60000).unref();
 const limit = (n: number) => rateLimit({ windowMs: 60000, limit: n });
 app.use("/api", limit(120), express.json({ limit: "12kb" }));
@@ -44,6 +58,9 @@ app.use(["/api/register", "/api/login"], limit(10));
 app.use(
   [
     "/api/report",
+    "/api/alert",
+    "/api/alertcheck",
+    "/api/feedback",
     "/api/tip",
     "/api/vote",
     "/api/flag",
@@ -112,7 +129,7 @@ app.post("/api/:action", async (req, res) => {
         user,
         mod,
       });
-    if (otp && k === "address") return send(await address(str.parse(b.q)));
+    if (k === "address") return send(await address(str.parse(b.q)));
     if (otp && k === "positions")
       return send(await positions(z.array(str).max(10).parse(b.ids)));
     if (k === "search") return send(await search(str.parse(b.q)));
@@ -151,6 +168,30 @@ app.post("/api/:action", async (req, res) => {
             );
         }
         r.score = reliability(r);
+        const rKey = routeKeyOf(r.legs);
+        const fRows = all(
+          "select user,rating,verdict,tags,at from feedback where routeKey=? and at>? order by at desc limit 500",
+          rKey,
+          now - 180 * 86400000,
+        ) as any[];
+        if (fRows.length)
+          r.feedback = summarizeFeedback(
+            rKey,
+            fRows.map((x) => ({
+              user: x.user,
+              rating: x.rating,
+              verdict: x.verdict,
+              tags: (() => {
+                try {
+                  return JSON.parse(x.tags || "[]");
+                } catch {
+                  return [];
+                }
+              })(),
+              at: x.at,
+            })),
+            now,
+          );
       }
       return send(routes);
     }

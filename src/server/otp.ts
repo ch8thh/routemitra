@@ -27,7 +27,7 @@ export function decodeVehicles(bytes: Uint8Array) {
     };
   }[];
 }
-import { campuses, route, type Leg, type Place, type Point } from "../shared/core.ts";
+import { matchCampuses, route, type Leg, type Place, type Point } from "../shared/core.ts";
 
 let index: DatabaseSync;
 function db() {
@@ -43,9 +43,7 @@ export function stops(input: string): Place[] {
       .toLowerCase()
       .replace(/\b(metro|station|bus stop)\b/g, "")
       .trim() || input.toLowerCase();
-  const local = campuses.filter(
-    (c) => c.name.toLowerCase().includes(q) || /ramaiah/i.test(q),
-  );
+  const local = matchCampuses(q);
   const hits = db()
     .prepare(
       `SELECT * FROM stops WHERE instr(lower(name),?)>0 AND lat BETWEEN 12.7 AND 13.3 AND lon BETWEEN 77.3 AND 77.9 ORDER BY lower(name)=? DESC,kind DESC,length(name),id LIMIT 10`,

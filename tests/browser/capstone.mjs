@@ -50,12 +50,18 @@ try {
       await click("Delete commute");
       await page.getByText("To MSRIT", { exact: true }).waitFor();
     }
+    await page
+      .locator("nav")
+      .getByRole("button", { name: "Profile", exact: true })
+      .click();
     await page.locator("[name=name]").fill("Student");
     await page.locator("[name=branch]").fill("CSE");
     await page.locator("[name=year]").fill("3");
     await page.locator("[name=budget]").fill("100");
     await page.locator("[name=evening]").fill("00:00");
     await click("Save preferences");
+    await page.getByText("Preferences saved").waitFor();
+    await click("Dashboard");
     await page.getByText("Hello, Student").waitFor();
     await page.getByText(/Evening travel/).waitFor();
     await page.locator("header").getByText("ಕನ್ನಡ").click();
@@ -87,6 +93,10 @@ try {
     await recipient.getByText("On trip").waitFor();
     await recipient.getByText("No location shared").waitFor();
     await click("Mark arrived & revoke");
+    await page.getByText("Rate your route").waitFor();
+    await page.getByLabel(/Short note/).fill("Comfortable bus and easy transfer");
+    await click("Submit feedback");
+    await page.getByText(/Route feedback posted/).waitFor();
     await page.getByText(/Completed trip/).waitFor();
     await recipient.reload();
     await recipient.getByText(/Expired, revoked/).waitFor();
@@ -94,6 +104,9 @@ try {
     await page.getByLabel("Actual ₹ paid").fill("85");
     await click("Confirm expense");
     await page.getByText(/Approaching budget/).waitFor();
+    await click("Community");
+    await page.getByText("Student · Year 3").first().waitFor();
+    await page.getByText("Comfortable bus and easy transfer").first().waitFor();
     await page.reload({ waitUntil: "domcontentloaded" });
     await click("Dashboard");
     await page.getByText(/Approaching budget/).waitFor();

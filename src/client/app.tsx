@@ -3,7 +3,25 @@ import { tr, Language, useLanguage } from "./language.tsx";
 import { Settings, ClassPlan, Reports, ReportSummary } from "./Commute.tsx";
 import { connect, street } from "./streets.ts";
 import { Info } from "lucide-react";
-import { type Leg, eveningTrip, reliability } from "../shared/core.ts";
+import {
+  type Leg,
+  eveningTrip,
+  matchAlertsToRoute,
+  reliability,
+  routeKeyOf,
+  type FeedbackSummary,
+  type RoadAlert,
+} from "../shared/core.ts";
+import {
+  AlertCheckPopup,
+  RoadAlerts,
+  RouteAlertsList,
+} from "./Alerts.tsx";
+import {
+  CommunityFeedback,
+  FeedbackForm,
+  type ArrivedSnapshot,
+} from "./Feedback.tsx";
 import { useBuses } from "./useBuses.ts";
 import { SignIn } from "./SignIn.tsx";
 import { BuildNotice } from "./BuildNotice.tsx";
@@ -17,6 +35,7 @@ import {
   House,
   Users,
   Navigation,
+  User,
   ArrowUpDown,
   LocateFixed,
   MapPin,
@@ -49,6 +68,7 @@ const tabs = [
   ["Dashboard", House],
   ["Community", Users],
   ["Trip", Navigation],
+  ["Profile", User],
 ] as const;
 function Picker({ label, p, set, pin, locate, otp }: any) {
   const generation = useRef(0);
@@ -60,25 +80,46 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
     S("");
     if (!p?.name || p.p) return;
     const rev = generation.current;
+    const query = p.name.trim();
     let current = true;
     S(tr("Searching…"));
     const t = setTimeout(async () => {
       try {
-        const matches = await api("search", { q: p.name });
-        if (current && rev === generation.current) {
+        const matches = await api("search", { q: query });
+        if (!current || rev !== generation.current) return;
+        if (matches.length) {
           I(matches);
-          S(matches.length ? "" : tr("No matches. Try a map pin."));
+          S("");
+          return;
         }
+        if ((otp || browserPlanner) && query.length >= 3) {
+          S(tr("Searching places on OpenStreetMap…"));
+          try {
+            const hits = await api("address", { q: query });
+            if (!current || rev !== generation.current) return;
+            I(hits);
+            S(
+              hits.length
+                ? "© OpenStreetMap contributors"
+                : tr("No matches. Try a map pin."),
+            );
+          } catch {
+            if (!current || rev !== generation.current) return;
+            S(tr("Place search unavailable. Select a stop or use a pin."));
+          }
+          return;
+        }
+        S(tr("No matches. Try a map pin."));
       } catch (e) {
         if (current && rev === generation.current)
           S(e instanceof Error ? e.message : String(e));
       }
-    }, 350);
+    }, 650);
     return () => {
       current = false;
       clearTimeout(t);
     };
-  }, [p]);
+  }, [p, otp]);
   return (
     <div className="field">
       <div className="row">
@@ -86,7 +127,7 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
           {label}
           <input
             value={p?.name || ""}
-            placeholder={tr("Stop or address")}
+            placeholder={tr("Stop, college, shop or landmark")}
             onChange={(e) => set({ name: e.target.value })}
           />
         </label>
@@ -100,29 +141,34 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
         </button>
       </div>
       <small role="status">{tr(state)}</small>
-      {otp && p?.name?.trim().length >= 3 && !p.p && (
-        <button
-          onClick={async () => {
-            const seq = ++generation.current;
-            S(tr("Checking OpenStreetMap…"));
-            try {
-              const hits = await api("address", { q: p.name });
-              if (seq !== generation.current) return;
-              I(hits);
-              S(
-                hits.length
-                  ? "© OpenStreetMap contributors"
-                  : tr("No address found. Try a pin."),
-              );
-            } catch {
-              if (seq !== generation.current) return;
-              S(tr("Address search unavailable. Select a stop or use a pin."));
-            }
-          }}
-        >
-          {tr("Search address on OpenStreetMap")}
-        </button>
-      )}
+      {(otp || browserPlanner) &&
+        p?.name?.trim().length >= 3 &&
+        !p.p &&
+        (items.length > 0 || state.includes("unavailable")) &&
+        state !== "© OpenStreetMap contributors" && (
+          <button
+            className="place-search-btn"
+            onClick={async () => {
+              const seq = ++generation.current;
+              S(tr("Searching places on OpenStreetMap…"));
+              try {
+                const hits = await api("address", { q: p.name });
+                if (seq !== generation.current) return;
+                I(hits);
+                S(
+                  hits.length
+                    ? "© OpenStreetMap contributors"
+                    : tr("No place found. Try a map pin."),
+                );
+              } catch {
+                if (seq !== generation.current) return;
+                S(tr("Place search unavailable. Select a stop or use a pin."));
+              }
+            }}
+          >
+            {tr("More places on OpenStreetMap")}
+          </button>
+        )}
       {items.map((v, i) => (
         <button className="match" key={i} onClick={() => set(v)}>
           {v.name} {v.credits?.map((c: any) => c.provider).join(", ")}
@@ -131,27 +177,58 @@ function Picker({ label, p, set, pin, locate, otp }: any) {
     </div>
   );
 }
-async function withReports(routes: Route[]) {
+function readArrived(user?: number): Record<number, ArrivedSnapshot> {
+  if (!user) return {};
+  try {
+    return JSON.parse(localStorage.getItem("rm-arrived-" + user) || "{}");
+  } catch {
+    return {};
+  }
+}
+function saveArrived(
+  user: number,
+  data: Record<number, ArrivedSnapshot>,
+) {
+  try {
+    localStorage.setItem("rm-arrived-" + user, JSON.stringify(data));
+  } catch {}
+}
+async function withReports(routes: Route[], campus = "MSRIT") {
+  if (!routes.length) return routes;
   const buses = routes.flatMap((r) => r.legs.filter((l) => l.mode === "Bus"));
-  if (!buses.length) return routes;
-  const latest = await api("observations", {
-    targets: buses.map((l) => l.start),
-    refs: buses.map((l) => l.tracking),
-    services: buses.map((l) => [l.line, l.head, l.from]),
-  }).catch(() => []);
-  if (
-    buses.every(
-      (l, i) => JSON.stringify(l.community) === JSON.stringify(latest[i]),
-    )
-  )
-    return routes;
+  const routeKeys = [...new Set(routes.map((r) => routeKeyOf(r.legs)))];
+  const [latest, ranks] = await Promise.all([
+    buses.length
+      ? api("observations", {
+          targets: buses.map((l) => l.start),
+          refs: buses.map((l) => l.tracking),
+          services: buses.map((l) => [l.line, l.head, l.from]),
+        }).catch(() => [])
+      : Promise.resolve([]),
+    routeKeys.length
+      ? (api("rankings", { campus, routeKeys }).catch(() => ({})) as Promise<
+          Record<string, FeedbackSummary>
+        >)
+      : Promise.resolve({} as Record<string, FeedbackSummary>),
+  ]);
+  const obsChanged = buses.some(
+    (l, i) => JSON.stringify(l.community) !== JSON.stringify(latest[i]),
+  );
+  const rankChanged = routes.some((r) => {
+    const nextRank = ranks[routeKeyOf(r.legs)];
+    return JSON.stringify(r.feedback) !== JSON.stringify(nextRank);
+  });
+  if (!obsChanged && !rankChanged) return routes;
   let i = 0;
   return routes.map((r) => {
     const next = {
       ...r,
       legs: r.legs.map((l) =>
-        l.mode === "Bus" ? { ...l, community: latest[i++] } : l,
+        l.mode === "Bus"
+          ? { ...l, community: obsChanged ? latest[i++] : l.community }
+          : l,
       ),
+      feedback: ranks[routeKeyOf(r.legs)],
     };
     next.score = reliability(next);
     return next;
@@ -161,6 +238,27 @@ function App() {
   useLanguage();
   const [reportLeg, setReportLeg] = useState<Leg>();
   const [journey, setJourney] = useState<number>();
+  const [feedbackJourney, setFeedbackJourney] = useState<number>();
+  const [feedbackNotice, setFeedbackNotice] = useState("");
+  const [feedbackFilter, setFeedbackFilter] = useState<string>();
+  const [communityTab, setCommunityTab] = useState<"Feedback" | "Bus" | "Tips">(
+    "Feedback",
+  );
+  const [reportMode, setReportMode] = useState<"Area" | "Bus">("Area");
+  const [alerts, setAlerts] = useState<RoadAlert[]>([]);
+  const [alertPlace, setAlertPlace] = useState<Place>();
+  const [checkAlertId, setCheckAlertId] = useState<number>();
+  const [dismissedAlerts, setDismissedAlerts] = useState<number[]>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem("rm-dismissed-alerts") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const [feedbackRefresh, setFeedbackRefresh] = useState(0);
+  const [arrivedSnapshots, setArrivedSnapshots] = useState<
+    Record<number, ArrivedSnapshot>
+  >({});
   const [now, tick] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => tick(Date.now()), 60000);
@@ -227,7 +325,7 @@ function App() {
     [when, W] = useState("Now"),
     [clock, H] = useState(""),
     [budget, F] = useState(""),
-    [order, O] = useState("Quickest"),
+    [order, O] = useState("Recommended"),
     [modes, U] = useState(allModes),
     [routes, R] = useState<Route[]>(),
     [selected, J] = useState(0),
@@ -261,12 +359,26 @@ function App() {
       clear();
       X(undefined);
       setJourney(undefined);
+      setFeedbackJourney(undefined);
+      setFeedbackFilter(undefined);
+      setFeedbackNotice("");
+      setAlerts([]);
+      setAlertPlace(undefined);
+      setCheckAlertId(undefined);
+      setDismissedAlerts([]);
+      try {
+        sessionStorage.removeItem("rm-dismissed-alerts");
+      } catch {}
+      setArrivedSnapshots({});
+      originEdited.current = false;
+      autoLocated.current = false;
       T("Plan");
     }
     if (c.user) {
       const m = await api("me");
       C(c);
       M(m);
+      setArrivedSnapshots(readArrived(c.user));
       if (!m.trip) G(undefined);
       if (init && m.profile) U(m.profile.modes);
       if (init && m.trip) {
@@ -283,6 +395,8 @@ function App() {
       }
       if (init && m.pref && !reportLeg) {
         K(m.pref.campus);
+        const savedCampus = campuses.find((x) => x.name === m.pref.campus);
+        if (savedCampus) D(savedCampus);
         if (m.pref.service) Y(JSON.parse(m.pref.service));
       }
     } else C(c);
@@ -341,7 +455,11 @@ function App() {
       };
     }
   }, [key, reportLeg, JSON.stringify(serviceRef)]);
-  const rev = useRef(0);
+  const [rev, autoLocated, originEdited] = [
+    useRef(0),
+    useRef(false),
+    useRef(false),
+  ];
   function clear() {
     rev.current++;
     R(undefined);
@@ -354,6 +472,7 @@ function App() {
     T(t);
     P("");
     E("");
+    setFeedbackNotice("");
     ref.current?.scrollTo(0, 0);
     window.scrollTo(0, 0);
   }
@@ -378,7 +497,9 @@ function App() {
       auto: modes.includes("Auto"),
     });
     const enriched =
-      browserPlanner && !config.offline ? await withReports(results) : results;
+      browserPlanner && !config.offline
+        ? await withReports(results, campus)
+        : results;
     if (request === rev.current) {
       R(enriched);
       B(false);
@@ -407,7 +528,7 @@ function App() {
     let retired = false;
     const refreshReports = async () => {
       if (document.hidden || tab !== "Plan") return;
-      const enriched = await withReports(routes);
+      const enriched = await withReports(routes, campus);
       if (!retired && enriched !== routes) R(enriched);
     };
     const timer = setInterval(refreshReports, 60000);
@@ -415,11 +536,150 @@ function App() {
       retired = true;
       clearInterval(timer);
     };
-  }, [routes, tab, config?.offline]);
+  }, [routes, tab, config?.offline, campus]);
+  async function handleFeedbackSaved(journeyId: number, _routeKey: string) {
+    if (user) {
+      const next = { ...arrivedSnapshots };
+      delete next[journeyId];
+      setArrivedSnapshots(next);
+      saveArrived(user, next);
+    }
+    setFeedbackJourney((cur) => (cur === journeyId ? undefined : cur));
+    setFeedbackNotice(
+      tr("Route feedback posted. Thank you for helping fellow students."),
+    );
+    setFeedbackRefresh((n) => n + 1);
+    await refresh();
+    if (routes?.length && (!browserPlanner || !config?.offline)) {
+      const currentKey = compare(routes, budget, modes, order)[selected]?.r
+        ? routeKeyOf(compare(routes, budget, modes, order)[selected].r.legs)
+        : undefined;
+      const enriched = await withReports(routes, campus);
+      if (enriched !== routes) {
+        R(enriched);
+        if (currentKey) {
+          const nextIdx = compare(enriched, budget, modes, order).findIndex(
+            (x) => routeKeyOf(x.r.legs) === currentKey,
+          );
+          if (nextIdx >= 0) J(nextIdx);
+        }
+      }
+    }
+  }
+  const pendingArrived: { id: number; at: number }[] = me.pendingFeedback ?? [];
+  const activeFeedbackTrip = feedbackJourney
+    ? pendingArrived.find((t) => t.id === feedbackJourney)
+    : undefined;
+  const profileComplete = Boolean(
+    me.profile?.name?.trim() &&
+      Number.isInteger(me.profile?.year) &&
+      me.profile.year >= 1 &&
+      me.profile.year <= 5,
+  );
+  async function loadAlerts(selectedCampus = campus) {
+    if (config?.offline) return;
+    try {
+      const list = await api("alerts", { campus: selectedCampus });
+      setAlerts(Array.isArray(list) ? list : []);
+    } catch {}
+  }
+  useEffect(() => {
+    if (!config || config.offline) return;
+    void loadAlerts(campus);
+    const id = setInterval(() => {
+      if (!document.hidden) void loadAlerts(campus);
+    }, 60000);
+    return () => clearInterval(id);
+  }, [campus, config?.user, config?.offline]);
+  function dismissAlert(id: number) {
+    setCheckAlertId(undefined);
+    setDismissedAlerts((prev) => {
+      const next = prev.includes(id) ? prev : [...prev, id];
+      try {
+        sessionStorage.setItem("rm-dismissed-alerts", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }
+  async function voteAlert(id: number, vote: "still" | "cleared") {
+    const res = await api("alertcheck", { id, vote });
+    setAlerts((prev) =>
+      res.status === "cleared"
+        ? prev.filter((a) => a.id !== id)
+        : prev.map((a) => (a.id === id ? { ...a, ...res } : a)),
+    );
+  }
+  useEffect(() => {
+    if (
+      !config ||
+      (!config.user && !guest && !config.offline) ||
+      autoLocated.current ||
+      a ||
+      !navigator.geolocation
+    )
+      return;
+    autoLocated.current = true;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude,
+          lng = pos.coords.longitude;
+        if (
+          originEdited.current ||
+          lat < 12.7 ||
+          lat > 13.3 ||
+          lng < 77.3 ||
+          lng > 77.9
+        )
+          return;
+        A({ name: tr("My location"), p: [lat, lng] });
+      },
+      () => {},
+      { timeout: 8000 },
+    );
+  }, [config, guest, a]);
   const arrivals = useBuses(routes, active, usualService?.leg);
+  const activeRouteForAlert =
+    tab === "Trip" && me.trip && active
+      ? active
+      : tab === "Plan" && detail && routes
+        ? compare(routes, budget, modes, order)[selected]?.r
+        : undefined;
+  const activeRouteAlerts = activeRouteForAlert
+    ? matchAlertsToRoute(activeRouteForAlert, alerts, now)
+    : [];
+  const manualPopupMatch = checkAlertId
+    ? activeRouteAlerts.find((m) => m.alert.id === checkAlertId)
+    : undefined;
+  const autoPopupMatch =
+    !checkAlertId &&
+    activeRouteAlerts.find(
+      (m) => !m.alert.myVote && !dismissedAlerts.includes(m.alert.id),
+    );
+  const popupMatch = manualPopupMatch ?? autoPopupMatch;
   if (limited && (!config || tab === "Plan")) return <Saved retry={check} />;
   if (!config) return <p role="alert">{msg || tr("Opening RouteMitra…")}</p>;
   const { user, mod } = config;
+  const signInNotice = (title: string, body: string) => (
+    <section className="signin-notice" role="status">
+      <h1>{tr(title)}</h1>
+      <p>{tr(body)}</p>
+      <button className="primary" onClick={() => go("Profile")}>
+        {tr("Go to Profile")}
+      </button>
+    </section>
+  );
+  const communityGuestBanner = !user && (
+    <div className="signin-banner" role="status">
+      <p>
+        {tr(
+          "Sign in from Profile to post road alerts, route feedback, bus updates, or tips.",
+        )}
+      </p>
+      <button type="button" onClick={() => go("Profile")}>
+        {tr("Go to Profile")}
+      </button>
+    </div>
+  );
   const ranked = compare(routes || [], budget, modes, order);
   const r = ranked[selected]?.r;
   const mapped = routes?.find((v) => v.legs === r?.legs);
@@ -450,6 +710,8 @@ function App() {
       setReportLeg(l);
       Y([l.line, l.head, l.from]);
     }
+    setReportMode("Bus");
+    setCommunityTab("Bus");
     go("Community");
   }
   const updates = (
@@ -642,11 +904,16 @@ function App() {
                   label={tr("From")}
                   p={a}
                   set={(p: Place) => {
+                    originEdited.current = true;
                     clear();
                     A(p);
                   }}
-                  pin={() => P("origin")}
+                  pin={() => {
+                    originEdited.current = true;
+                    P("origin");
+                  }}
                   locate={() => {
+                    originEdited.current = true;
                     const deny = () =>
                       E(
                         tr(
@@ -671,6 +938,7 @@ function App() {
                   className="swap"
                   aria-label={tr("Swap")}
                   onClick={() => {
+                    originEdited.current = true;
                     clear();
                     A(b);
                     D(a);
@@ -689,6 +957,34 @@ function App() {
                   pin={() => P("destination")}
                 />
               </div>
+              <label className="college-picker">
+                {tr("Destination college")}
+                <select
+                  aria-label={tr("Choose a college")}
+                  value={
+                    campuses.find(
+                      (c) =>
+                        b?.p && c.name === b.name && c.p.join() === b.p.join(),
+                    )?.name ?? ""
+                  }
+                  onChange={(e) => {
+                    clear();
+                    const picked = campuses.find(
+                      (c) => c.name === e.target.value,
+                    );
+                    D(picked);
+                  }}
+                >
+                  <option value="">
+                    {tr("Other location (search or pin)")}
+                  </option>
+                  {campuses.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               {!config.live && !config.otp && (
                 <div className="row quick">
                   {tr("Try")}{" "}
@@ -696,6 +992,7 @@ function App() {
                     <button
                       key={name}
                       onClick={async () => {
+                        originEdited.current = true;
                         const [p] = await api("search", { q: name });
                         clear();
                         A(p);
@@ -775,6 +1072,7 @@ function App() {
                 <Choice
                   label={tr("Sort by")}
                   items={[
+                    "Recommended",
                     "Quickest",
                     "Cheapest",
                     "Most Reliable",
@@ -865,7 +1163,7 @@ function App() {
                   </button>
                   <p>
                     {tr(
-                      "OSRM uses car travel time. Pickup, traffic and fares are unavailable. You can also replace an access walk in route details.",
+                      "OSRM uses car travel time as a proxy (pickup & traffic excluded). Approx. fare uses Bengaluru RTA meter rates (₹36 first 2 km, ₹18/km after, 1.5× 10 PM–5 AM IST).",
                     )}
                   </p>
                 </>
@@ -910,6 +1208,8 @@ function App() {
                     ) && <p>{tr("Auto connection unavailable")}</p>}
                   <JourneyOptions
                     arrivals={arrivals}
+                    alerts={alerts}
+                    now={now}
                     options={ranked}
                     selected={selected}
                     open={detail}
@@ -917,6 +1217,12 @@ function App() {
                       J(i);
                       V(open);
                     }}
+                    onViewFeedback={(routeKey) => {
+                      setFeedbackFilter(routeKey);
+                      setCommunityTab("Feedback");
+                      go("Community");
+                    }}
+                    onCheckAlert={(match) => setCheckAlertId(match.alert.id)}
                     from={a?.name || tr("Origin")}
                     to={b?.name || tr("Destination")}
                     google={config.live}
@@ -987,20 +1293,122 @@ function App() {
                   <details>
                     <summary>
                       <Info size={18} />
-                      {tr("How reliability works")}
+                      {tr("How reliability & community ranking work")}
                     </summary>
-                    {tr(
-                      "Lowest score across all rides. Only journeys with evidence for every ride qualify. Three riders and six gaps within an hour required over 28 days, latest within a day. Score = 100 divided by one plus relative forecast error on two recent gaps. No operator history available. A corroborated delay beyond the connection margin caps the score at 49. Green starts at 80, amber at 50 and grey means unknown.",
-                    )}
+                    <p>
+                      {tr(
+                        "Lowest score across all rides. Only journeys with evidence for every ride qualify. Three riders and six gaps within an hour required over 28 days, latest within a day. Score = 100 divided by one plus relative forecast error on two recent gaps. No operator history available. A corroborated delay beyond the connection margin caps the score at 49. Green starts at 80, amber at 50 and grey means unknown.",
+                      )}
+                    </p>
+                    <p>
+                      {tr(
+                        "In Recommended order, post-journey student feedback shifts a route's effective rank within ±12 minutes (capped tighter for 1–2 riders) using Bayesian shrinkage toward neutral so a single submission cannot dominate. Conflicting reports are damped toward neutral and labelled Mixed reports. One account counts once per route. Timetable duration, fare and bus regularity score remain unchanged.",
+                      )}
+                    </p>
                   </details>
                 </section>
               )}
             </>
           ) : tab === "Community" ? (
             <>
-              {updates}
-              <Tips {...{ campus, user, mod }} />
-              {!user && account}
+              <h1>{tr("Community")}</h1>
+              <div
+                className="community-tabs"
+                role="tablist"
+                aria-label={tr("Community sections")}
+              >
+                {(
+                  [
+                    ["Feedback", "Route feedback"],
+                    ["Bus", "Bus updates"],
+                    ["Tips", "Tips"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    role="tab"
+                    aria-selected={communityTab === id}
+                    onClick={() => setCommunityTab(id)}
+                  >
+                    {tr(id === "Bus" ? "Live updates" : label)}
+                  </button>
+                ))}
+              </div>
+              {communityGuestBanner}
+              {feedbackNotice && communityTab === "Feedback" && (
+                <p className="feedback-success banner" role="status">
+                  {feedbackNotice}
+                </p>
+              )}
+              {communityTab === "Feedback" ? (
+                <CommunityFeedback
+                  campus={campus}
+                  routeFilter={feedbackFilter}
+                  clearFilter={() => setFeedbackFilter(undefined)}
+                  user={user}
+                  profile={me.profile}
+                  pending={pendingArrived}
+                  arrivedSnapshots={arrivedSnapshots}
+                  onProfile={() => go("Profile")}
+                  onFeedbackSaved={handleFeedbackSaved}
+                  refreshKey={feedbackRefresh}
+                />
+              ) : communityTab === "Bus" ? (
+                <>
+                  <div
+                    className="report-mode-toggle"
+                    role="group"
+                    aria-label={tr("What to report")}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={reportMode === "Area"}
+                      onClick={() => setReportMode("Area")}
+                    >
+                      {tr("Road / area alert")}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={reportMode === "Bus"}
+                      onClick={() => setReportMode("Bus")}
+                    >
+                      {tr("One bus")}
+                    </button>
+                  </div>
+                  {reportMode === "Area" ? (
+                    <RoadAlerts
+                      campus={campus}
+                      alerts={alerts}
+                      user={user}
+                      otp={config.otp}
+                      place={alertPlace}
+                      setPlace={setAlertPlace}
+                      onPin={() => P("alert")}
+                      suggestions={[
+                        ...(r?.legs ?? [])
+                          .filter((l) => l.mode !== "Walk" && l.boarding)
+                          .map((l) => ({ name: l.from, p: l.boarding! })),
+                        ...(r?.legs ?? [])
+                          .filter((l) => l.mode !== "Walk" && l.alighting)
+                          .map((l) => ({ name: l.to, p: l.alighting! })),
+                      ]
+                        .filter(
+                          (p, i, arr) =>
+                            arr.findIndex((x) => x.name === p.name) === i,
+                        )
+                        .slice(0, 6)}
+                      onChanged={() => loadAlerts(campus)}
+                      onVote={voteAlert}
+                      onProfile={() => go("Profile")}
+                      now={now}
+                    />
+                  ) : (
+                    updates
+                  )}
+                </>
+              ) : (
+                <Tips {...{ campus, user, mod }} />
+              )}
             </>
           ) : tab === "Privacy" ? (
             <>
@@ -1017,7 +1425,7 @@ function App() {
                   "Trip steps stay on this device until sign-out or completion. Optional street requests send endpoints to routing.openstreetmap.de. Profile details appear on tips only if you opt in.",
                 )}{" "}
                 {tr(
-                  "Address searches in open mode go to Nominatim. Open and demo tiles reveal the map area to OpenStreetMap. We store account email, password hash, sessions, saved places, spending, community activity and trip status. Reports are pruned on new submissions after 28 days. Tips are public. GPS sharing stores the latest point until revoked or cleared. Anyone with the link can read it until expiry. Avoid posting addresses.",
+                  "Address searches in open mode go to Nominatim. Open and demo tiles reveal the map area to OpenStreetMap. We store account email, password hash, sessions, saved places, spending, community activity and trip status. Reports are pruned on new submissions after 28 days. Road alerts auto-expire after 25 min without confirmation (pruned after 7 days) and show your name and year only if set in Profile. Tips are public. Public post-journey route feedback always displays your display name and academic year (never your email, account ID or saved home). GPS sharing stores the latest point until revoked or cleared. Anyone with the link can read it until expiry. Avoid posting addresses.",
                 )}
               </p>
               <a href="https://policies.google.com/privacy">
@@ -1037,27 +1445,134 @@ function App() {
                 .
               </p>
             </>
-          ) : !user ? (
+          ) : tab === "Profile" && !user ? (
             account
+          ) : !user ? (
+            tab === "Trip" ? (
+              signInNotice(
+                "Sign in to access Trip mode",
+                "Open Profile to sign in so you can start, track, and share a trip.",
+              )
+            ) : (
+              signInNotice(
+                "Sign in to access your dashboard",
+                "Open Profile to sign in for your saved commute, class schedule, and expenses.",
+              )
+            )
+          ) : tab === "Profile" ? (
+            <>
+              <h1>{tr("Profile")}</h1>
+              <div
+                className="profile-status"
+                data-ready={profileComplete}
+                role="status"
+              >
+                {profileComplete ? (
+                  <>
+                    <strong>
+                      {me.profile.name} · {tr("Year")} {me.profile.year}
+                      {me.profile.branch ? ` · ${me.profile.branch}` : ""}
+                    </strong>
+                    <small>
+                      {tr(
+                        "Ready to submit post-journey route feedback. Public route feedback shows your name and academic year only.",
+                      )}
+                    </small>
+                  </>
+                ) : (
+                  <>
+                    <strong>{tr("Complete your student profile")}</strong>
+                    <small>
+                      {tr(
+                        "Add your name and academic year below before submitting post-journey route feedback. Your email, account ID and saved home stay private.",
+                      )}
+                    </small>
+                  </>
+                )}
+                {me.feedbackCount > 0 && (
+                  <small>
+                    {tr("Route feedback submitted ·")} {me.feedbackCount}
+                  </small>
+                )}
+              </div>
+              {me.reviewId && (
+                <p>
+                  {tr("Private review number")} · {me.reviewId}
+                </p>
+              )}
+              <Settings
+                standalone
+                profile={me.profile}
+                mod={mod}
+                refresh={async () => {
+                  await refresh(true);
+                  clear();
+                }}
+                language={language}
+              />
+              <button
+                className="signout"
+                onClick={async () => {
+                  await api("logout");
+                  try {
+                    localStorage.removeItem("rm-trip-" + user);
+                    localStorage.removeItem("rm-arrived-" + user);
+                  } catch {}
+                  location.reload();
+                }}
+              >
+                {tr("Sign out")}
+              </button>
+            </>
           ) : tab === "Trip" ? (
             me.trip ? (
-              <Trip
+              <>
+                {active && (
+                  <RouteAlertsList
+                    matches={matchAlertsToRoute(active, alerts, now)}
+                    now={now}
+                    onCheck={(match) => setCheckAlertId(match.alert.id)}
+                  />
+                )}
+                <Trip
                 key={me.trip.id}
                 owner={user}
                 report={report}
                 trip={me.trip}
                 r={active}
                 refresh={() => refresh()}
-                complete={(id: number) => {
-                  X(active?.fare);
+                complete={(id: number, arrived: boolean) => {
+                  X(active?.fare ?? active?.estimatedFare?.fare);
                   setJourney(id);
+                  if (arrived) {
+                    const snap: ArrivedSnapshot = {
+                      id,
+                      route: active,
+                      at: Date.now(),
+                      campus,
+                    };
+                    const next = Object.fromEntries(
+                      Object.entries({ ...readArrived(user), [id]: snap }).slice(
+                        -10,
+                      ),
+                    ) as Record<number, ArrivedSnapshot>;
+                    saveArrived(user, next);
+                    setArrivedSnapshots(next);
+                    setFeedbackJourney(id);
+                  }
                   T((current) => (current === "Trip" ? "Dashboard" : current));
                   setTimeout(
-                    () => document.querySelector("#expenses")?.scrollIntoView(),
+                    () =>
+                      document
+                        .querySelector(
+                          arrived ? "#route-feedback" : "#expenses",
+                        )
+                        ?.scrollIntoView(),
                     50,
                   );
                 }}
               />
+              </>
             ) : (
               <p>{tr("Start a trip from route details.")}</p>
             )
@@ -1083,12 +1598,58 @@ function App() {
                 >
                   {tr("Expenses")}
                 </button>
+                <button onClick={() => go("Profile")}>{tr("Profile")}</button>
                 {me.trip && (
                   <button onClick={() => go("Trip")}>
                     {tr(me.trip.status)}
                   </button>
                 )}
               </div>
+              {feedbackNotice && (
+                <p className="feedback-success banner" role="status">
+                  {feedbackNotice}
+                </p>
+              )}
+              {activeFeedbackTrip ? (
+                <FeedbackForm
+                  key={activeFeedbackTrip.id}
+                  journey={
+                    arrivedSnapshots[activeFeedbackTrip.id] ?? {
+                      id: activeFeedbackTrip.id,
+                      at: activeFeedbackTrip.at,
+                      campus,
+                    }
+                  }
+                  campus={campus}
+                  profile={me.profile}
+                  onProfile={() => go("Profile")}
+                  onSkip={() => setFeedbackJourney(undefined)}
+                  onSubmitted={async (routeKey) => {
+                    await handleFeedbackSaved(activeFeedbackTrip.id, routeKey);
+                  }}
+                />
+              ) : (
+                pendingArrived.length > 0 && (
+                  <div className="pending-feedback">
+                    <p>
+                      <strong>
+                        {tr("You have")} {pendingArrived.length}{" "}
+                        {tr(
+                          pendingArrived.length === 1
+                            ? "arrived trip awaiting feedback."
+                            : "arrived trips awaiting feedback.",
+                        )}
+                      </strong>
+                    </p>
+                    <button
+                      className="primary"
+                      onClick={() => setFeedbackJourney(pendingArrived[0].id)}
+                    >
+                      {tr("Rate your route")}
+                    </button>
+                  </div>
+                )
+              )}
               {me.pref && (
                 <p>
                   {JSON.parse(me.pref.home).name || tr("Saved start")} →{" "}
@@ -1104,15 +1665,6 @@ function App() {
                 </div>
               )}
               <ClassPlan me={me} />
-              <Settings
-                profile={me.profile}
-                mod={mod}
-                refresh={async () => {
-                  await refresh(true);
-                  clear();
-                }}
-                language={language}
-              />
               <Choice
                 label={tr("Preferred campus")}
                 value={campus}
@@ -1129,11 +1681,6 @@ function App() {
                   A(p);
                 }}
               />
-              {me.reviewId && (
-                <p>
-                  {tr("Private review number")} · {me.reviewId}
-                </p>
-              )}
               {service.every(Boolean) && <p>{service.join(" · ")}</p>}
               {usualService?.leg && (
                 <p>
@@ -1191,17 +1738,6 @@ function App() {
                 {...{ campus, user, mod }}
                 r={usualService?.leg ? { legs: [usualService.leg] } : undefined}
               />
-              <button
-                onClick={async () => {
-                  await api("logout");
-                  try {
-                    localStorage.removeItem("rm-trip-" + user);
-                  } catch {}
-                  location.reload();
-                }}
-              >
-                {tr("Sign out")}
-              </button>
             </>
           )}
           <footer>
@@ -1218,24 +1754,77 @@ function App() {
           </footer>
         </section>
         <CityMap
-          a={tab === "Trip" && me.trip ? tripPlaces[0] : a?.p ? a : undefined}
-          b={tab === "Trip" && me.trip ? tripPlaces[1] : b?.p ? b : undefined}
-          r={tab === "Trip" && me.trip ? active : mapped}
+          a={
+            pin === "alert"
+              ? alertPlace?.p
+                ? alertPlace
+                : campuses[0]
+              : tab === "Trip" && me.trip
+                ? tripPlaces[0]
+                : a?.p
+                  ? a
+                  : undefined
+          }
+          b={
+            pin === "alert"
+              ? undefined
+              : tab === "Trip" && me.trip
+                ? tripPlaces[1]
+                : b?.p
+                  ? b
+                  : undefined
+          }
+          r={
+            pin === "alert"
+              ? undefined
+              : tab === "Trip" && me.trip
+                ? active
+                : mapped
+          }
           arrivals={arrivals}
           config={config}
           picking={pin}
           pick={(p) => {
+            const wasAlert = pin === "alert";
             if (p) {
-              clear();
-              (pin === "origin" ? A : D)({
-                name: tr("Map pin ") + p.map((n) => n.toFixed(4)).join(", "),
-                p,
-              });
+              if (wasAlert) {
+                setAlertPlace((prev) => ({
+                  name:
+                    prev?.name && !prev.name.startsWith(tr("Map pin "))
+                      ? prev.name.trim()
+                      : tr("Map pin ") + p.map((n) => n.toFixed(4)).join(", "),
+                  p,
+                }));
+              } else {
+                clear();
+                (pin === "origin" ? A : D)({
+                  name: tr("Map pin ") + p.map((n) => n.toFixed(4)).join(", "),
+                  p,
+                });
+              }
             }
             P("");
+            if (wasAlert)
+              setTimeout(
+                () =>
+                  document
+                    .querySelector("#road-alerts")
+                    ?.scrollIntoView({ block: "nearest" }),
+                50,
+              );
           }}
         />
       </main>
+      {popupMatch && (
+        <AlertCheckPopup
+          match={popupMatch}
+          user={user}
+          now={now}
+          onVote={voteAlert}
+          onDismiss={() => dismissAlert(popupMatch.alert.id)}
+          onProfile={() => go("Profile")}
+        />
+      )}
     </>
   );
 }
