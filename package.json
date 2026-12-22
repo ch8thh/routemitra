@@ -25,7 +25,7 @@
     "type": "git",
     "url": "git+https://github.com/ch8thh/routemitra.git"
   },
-  "license": "ISC",
+  "license": "MIT",
   "type": "module",
   "bugs": {
     "url": "https://github.com/ch8thh/routemitra/issues"

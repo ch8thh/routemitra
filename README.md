@@ -75,3 +75,7 @@ Open [localhost:3000](http://localhost:3000). Run `npm run check` for linting, t
 [Configuration](docs/configuration.md) · [OpenTripPlanner](docs/open-data.md) · [Implementation notes](docs/capstone-implementation.md) · [Feature and test matrix](docs/capstone-feature-matrix.md)
 
 Transit data from [Reclaim India_GTFS, Vonter and India Metro](https://github.com/reclaimchennai/India_GTFS). Map, place search, and street routing data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Data licensed under [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
+
+## License
+
+Source code is licensed under the [MIT License](LICENSE). Transit and map data are licensed under [ODbL](https://opendatacommons.org/licenses/odbl/1-0/), and the bundled Kannada font is licensed under the [SIL Open Font License](public/fonts/OFL.txt).
