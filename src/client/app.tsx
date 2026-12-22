@@ -537,7 +537,7 @@ function App() {
       clearInterval(timer);
     };
   }, [routes, tab, config?.offline, campus]);
-  async function handleFeedbackSaved(journeyId: number, _routeKey: string) {
+  async function handleFeedbackSaved(journeyId: number) {
     if (user) {
       const next = { ...arrivedSnapshots };
       delete next[journeyId];
@@ -1399,7 +1399,6 @@ function App() {
                         .slice(0, 6)}
                       onChanged={() => loadAlerts(campus)}
                       onVote={voteAlert}
-                      onProfile={() => go("Profile")}
                       now={now}
                     />
                   ) : (
@@ -1624,8 +1623,8 @@ function App() {
                   profile={me.profile}
                   onProfile={() => go("Profile")}
                   onSkip={() => setFeedbackJourney(undefined)}
-                  onSubmitted={async (routeKey) => {
-                    await handleFeedbackSaved(activeFeedbackTrip.id, routeKey);
+                  onSubmitted={async () => {
+                    await handleFeedbackSaved(activeFeedbackTrip.id);
                   }}
                 />
               ) : (

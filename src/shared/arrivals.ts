@@ -21,7 +21,7 @@ export type Feed = {
   header: { timestamp: string };
   entity: { tripUpdate?: Update; vehicle?: Vehicle }[];
 };
-export type Arrival = {
+type Arrival = {
   at?: number;
   board?: number;
   exit?: number;
@@ -33,7 +33,7 @@ export type Arrival = {
 export type Board = Record<string, Arrival>;
 export const keyOf = (l: Leg) =>
   [l.trip, l.serviceDate, l.tracking?.board, l.tracking?.exit].join("|");
-export const fresh = (at: number, now: number) =>
+const fresh = (at: number, now: number) =>
   Number.isFinite(at) && at <= now && now - at < 300000;
 export const relevant = (l: Leg, now: number) =>
   !!l.tracking &&

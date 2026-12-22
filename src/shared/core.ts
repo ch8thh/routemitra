@@ -61,7 +61,7 @@ export function matchCampuses(query: string): Place[] {
     );
   });
 }
-export type AutoEstimate = { fare: number; night: boolean };
+type AutoEstimate = { fare: number; night: boolean };
 export function autoFare(
   meters: number,
   at = Date.now(),
@@ -117,7 +117,6 @@ export const FEEDBACK_TAGS = [
   "Good value",
   "Walk feels unsafe",
 ] as const;
-export type FeedbackTag = (typeof FEEDBACK_TAGS)[number];
 export type FeedbackLeg = {
   mode: string;
   line: string;
@@ -128,14 +127,14 @@ export type FeedbackLeg = {
   stopId?: string;
   exitId?: string;
 };
-export type FeedbackRow = {
+type FeedbackRow = {
   user: number;
   rating: number;
   verdict: FeedbackVerdict;
   tags?: string[];
   at: number;
 };
-export type FeedbackStatus =
+type FeedbackStatus =
   | "No feedback"
   | "Early feedback"
   | "Mixed reports"
@@ -211,7 +210,7 @@ export function legToFeedback(l: Leg): FeedbackLeg {
   };
 }
 const normPart = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-export function feedbackRouteLegs(legs: FeedbackLeg[]) {
+function feedbackRouteLegs(legs: FeedbackLeg[]) {
   const rides = legs.filter((l) => l.mode !== "Walk");
   return rides.length ? rides : legs;
 }
@@ -510,7 +509,7 @@ export type MatchedAlert = {
   legs: string[];
 };
 const minute = 60000;
-export function pointToSegmentMeters(p: Point, a: Point, b: Point) {
+function pointToSegmentMeters(p: Point, a: Point, b: Point) {
   const cosLat = Math.cos((p[0] * Math.PI) / 180);
   const kx = 111320 * cosLat;
   const ky = 110540;
@@ -525,7 +524,7 @@ export function pointToSegmentMeters(p: Point, a: Point, b: Point) {
   const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2));
   return Math.hypot(ax + t * dx, ay + t * dy);
 }
-export function alertMatchesLeg(
+function alertMatchesLeg(
   alert: Pick<RoadAlert, "place" | "lat" | "lon">,
   leg: Leg,
   maxMeters = 500,

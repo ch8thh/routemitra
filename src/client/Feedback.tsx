@@ -20,7 +20,7 @@ export type ArrivedSnapshot = {
   campus?: string;
 };
 
-export type PublicFeedbackItem = {
+type PublicFeedbackItem = {
   id: number;
   campus: string;
   routeKey: string;
@@ -36,7 +36,7 @@ export type PublicFeedbackItem = {
   mine?: boolean;
 };
 
-export type RouteSummaryItem = FeedbackSummary & {
+type RouteSummaryItem = FeedbackSummary & {
   routeLabel: string;
   legs: FeedbackLeg[];
 };
@@ -50,7 +50,7 @@ const statusTone = (status: FeedbackSummary["status"]) =>
         ? "mixed"
         : "neutral";
 
-export function formatRankDelta(delta: number) {
+function formatRankDelta(delta: number) {
   if (!delta) return tr("0 min rank effect");
   const sign = delta < 0 ? "" : "+";
   return `${sign}${delta} ${tr("min rank")}`;
@@ -181,7 +181,7 @@ export function FeedbackForm({
   campus: string;
   profile?: { name?: string; year?: number; branch?: string };
   onProfile: () => void;
-  onSubmitted: (routeKey: string) => Promise<void> | void;
+  onSubmitted: () => Promise<void> | void;
   onSkip?: () => void;
 }) {
   const initialLegs: FeedbackLeg[] = journey.route?.legs?.length
@@ -337,7 +337,7 @@ export function FeedbackForm({
           setBusy(true);
           setError("");
           try {
-            const res = await api("feedback", {
+            await api("feedback", {
               journey: journey.id,
               campus: journey.campus || campus,
               legs,
@@ -348,7 +348,7 @@ export function FeedbackForm({
               note: note.trim() || undefined,
             });
             setDone(true);
-            await onSubmitted(res.routeKey);
+            await onSubmitted();
           } catch (err) {
             setError(
               err instanceof Error
@@ -479,7 +479,7 @@ export function CommunityFeedback({
   pending?: { id: number; at: number }[];
   arrivedSnapshots: Record<number, ArrivedSnapshot>;
   onProfile: () => void;
-  onFeedbackSaved: (journeyId: number, routeKey: string) => Promise<void> | void;
+  onFeedbackSaved: (journeyId: number) => Promise<void> | void;
   refreshKey: number;
 }) {
   const [loading, setLoading] = useState(true);
@@ -609,8 +609,8 @@ export function CommunityFeedback({
               profile={profile}
               onProfile={onProfile}
               onSkip={() => setSelectedJourney(undefined)}
-              onSubmitted={async (routeKey) => {
-                await onFeedbackSaved(activeTrip.id, routeKey);
+              onSubmitted={async () => {
+                await onFeedbackSaved(activeTrip.id);
                 setSelectedJourney(undefined);
                 await load();
               }}

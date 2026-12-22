@@ -15,11 +15,11 @@ function formatMatchedLeg(label: string) {
   return tr(label);
 }
 
-export function minutesLeft(expiresAt: number, now = Date.now()) {
+function minutesLeft(expiresAt: number, now = Date.now()) {
   return Math.max(0, Math.ceil((expiresAt - now) / 60000));
 }
 
-export function alertTone(kind: AlertKind) {
+function alertTone(kind: AlertKind) {
   return kind === "Accident" || kind === "Roadblock"
     ? "low"
     : kind === "Heavy traffic" || kind === "Waterlogging"
@@ -196,7 +196,6 @@ export function RoadAlerts({
   suggestions,
   onChanged,
   onVote,
-  onProfile: _onProfile,
   now,
 }: {
   campus: string;
@@ -209,7 +208,6 @@ export function RoadAlerts({
   suggestions: Place[];
   onChanged: () => Promise<void> | void;
   onVote: (id: number, vote: "still" | "cleared") => Promise<void>;
-  onProfile: () => void;
   now: number;
 }) {
   const [kind, setKind] = useState<AlertKind>("Heavy traffic");
